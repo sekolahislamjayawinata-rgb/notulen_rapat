@@ -52,18 +52,15 @@
         .dark ::-webkit-scrollbar-thumb { background:#334155; }
         ::-webkit-scrollbar-thumb:hover { background:#94a3b8; }
 
-        /* Logo */
         .logo-box { display:flex; align-items:center; justify-content:center; overflow:hidden; }
         .logo-box img { width:100%; height:100%; object-fit:contain; }
         .logo-fallback { display:flex; align-items:center; justify-content:center; width:100%; height:100%; color:#312e81; font-size:1.35rem; }
 
-        /* Glass & cards */
         .glass { background:rgba(255,255,255,.72); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
         .dark .glass { background:rgba(17,24,39,.72); }
         .card { transition: transform .25s cubic-bezier(.16,1,.3,1), box-shadow .25s, border-color .25s; }
         .card:hover { transform: translateY(-5px); box-shadow: 0 20px 40px -18px rgba(79,70,229,.35); }
 
-        /* Dark mode surface overrides */
         .dark .bg-white { background:#111827 !important; }
         .dark .bg-slate-50 { background:#0f172a !important; }
         .dark .bg-slate-100 { background:#1e293b !important; }
@@ -80,7 +77,6 @@
         .dark .hover\:bg-slate-50:hover { background:#1e293b !important; }
         .dark .hover\:bg-slate-200:hover { background:#334155 !important; }
 
-        /* Sidebar nav */
         .nav-btn { position:relative; transition: all .2s ease; overflow:hidden; }
         .nav-btn::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg,transparent,rgba(255,255,255,.08),transparent); transform:translateX(-100%); transition:transform .5s; }
         .nav-btn:hover::after { transform:translateX(100%); }
@@ -88,51 +84,40 @@
         .nav-btn.active { background:rgba(255,255,255,.16); color:#fff; }
         .nav-btn.active::before { content:''; position:absolute; left:0; top:14%; height:72%; width:4px; background:linear-gradient(180deg,#818cf8,#c7d2fe); border-radius:0 4px 4px 0; box-shadow:0 0 12px #818cf8; }
 
-        /* Progress */
         .progress-fill { transition: width 1s cubic-bezier(.16,1,.3,1); }
 
-        /* Stat cards gradient accent */
         .stat-card { position:relative; overflow:hidden; }
         .stat-card::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; background:linear-gradient(90deg,#4f46e5,#818cf8,#c7d2fe); transform:scaleX(0); transform-origin:left; transition:transform .35s; }
         .stat-card:hover::before { transform:scaleX(1); }
         .stat-card .stat-icon { transition: transform .3s; }
         .stat-card:hover .stat-icon { transform: scale(1.15) rotate(-8deg); }
 
-        /* Buttons */
         .btn-primary { position:relative; overflow:hidden; transition: all .2s; }
         .btn-primary::after { content:''; position:absolute; inset:0; background:rgba(255,255,255,.25); border-radius:inherit; transform:scale(0); opacity:0; transition:transform .4s, opacity .4s; }
         .btn-primary:active::after { transform:scale(2.5); opacity:1; transition:0s; }
 
-        /* Table rows */
         tbody tr { transition: background .18s, transform .18s; }
         tbody tr:hover { background:rgba(79,70,229,.04); }
 
-        /* Toast progress bar */
         .toast-item { position:relative; overflow:hidden; }
         .toast-item .toast-progress { position:absolute; bottom:0; left:0; height:3px; background:rgba(255,255,255,.5); width:100%; transform-origin:left; animation: toastProgress 3s linear forwards; }
         @keyframes toastProgress { from{transform:scaleX(1)} to{transform:scaleX(0)} }
 
-        /* Skeleton shimmer */
         .shimmer { background:linear-gradient(90deg,#e2e8f0 25%,#f1f5f9 50%,#e2e8f0 75%); background-size:200% 100%; animation:shimmer 1.5s linear infinite; }
 
-        /* Tab indicator */
         .tab-btn { position:relative; transition:all .2s; }
         .tab-btn.active { background:#fff; color:#3730a3; box-shadow:0 2px 8px rgba(0,0,0,.08); }
         .dark .tab-btn.active { background:#1e293b; color:#c7d2fe; }
 
-        /* FAB */
         .fab { transition: transform .25s cubic-bezier(.16,1,.3,1), box-shadow .25s; }
         .fab:hover { transform: scale(1.08) rotate(90deg); box-shadow:0 12px 30px -6px rgba(79,70,229,.6); }
         .fab:active { transform: scale(.95); }
 
-        /* Confetti */
         .confetti-piece { position:fixed; width:10px; height:10px; top:-20px; z-index:9999; pointer-events:none; animation: confetti 2.6s linear forwards; }
 
-        /* Pulse dot */
         .live-dot { position:relative; }
         .live-dot::after { content:''; position:absolute; inset:0; border-radius:50%; background:inherit; animation:pulseRing 1.5s infinite; }
 
-        /* Print */
         #print-area { display:none; }
         @media print {
             @page { size:A4; margin:1.4cm; }
@@ -538,8 +523,10 @@
                                     </button>
                                     <div id="rec-body" class="hidden border-t border-indigo-100 dark:border-indigo-800 bg-white dark:bg-slate-900 p-4 space-y-3">
                                         <div id="stt-warn" class="hidden rounded-xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 p-3 text-xs text-amber-800 dark:text-amber-300">
-                                            Browser Anda tidak mendukung transkripsi suara otomatis. Gunakan <strong>Google Chrome</strong> atau <strong>Microsoft Edge</strong>.
+                                            Browser Anda tidak mendukung transkripsi suara otomatis. Gunakan <strong>Google Chrome</strong> atau <strong>Microsoft Edge</strong> terbaru.
                                         </div>
+                                        <div id="stt-status" class="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">Status STT: siap.</div>
+
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <div class="flex flex-wrap gap-2">
                                                 <button type="button" id="btn-rec-start" onclick="startRecording()" class="f-edit-btn px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 transition">
@@ -550,6 +537,9 @@
                                                 </button>
                                                 <button type="button" id="btn-rec-stop" onclick="stopRecording()" class="hidden px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold flex items-center gap-1.5 transition">
                                                     <i class="fa-solid fa-stop"></i> Berhenti
+                                                </button>
+                                                <button type="button" onclick="restartSTT()" class="px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 text-xs font-semibold hover:bg-indigo-100 transition" title="Paksa mulai ulang deteksi suara">
+                                                    <i class="fa-solid fa-rotate"></i> Restart STT
                                                 </button>
                                             </div>
                                             <div class="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-xl text-xs">
@@ -569,7 +559,13 @@
                                                 <label class="text-xs font-semibold text-slate-700 dark:text-slate-300">Hasil Transkrip Real-Time</label>
                                                 <span id="stt-interim" class="text-[11px] italic text-indigo-600 dark:text-indigo-300 truncate max-w-[60%]"></span>
                                             </div>
-                                            <textarea id="rec-transcript" rows="4" placeholder="Teks hasil transkripsi akan muncul di sini..." class="w-full rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 focus:ring-2 focus:ring-brand-500 outline-none"></textarea>
+                                            <textarea id="rec-transcript" rows="5" placeholder="Teks hasil transkripsi akan muncul di sini secara real-time..." class="w-full rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 focus:ring-2 focus:ring-brand-500 outline-none"></textarea>
+                                        </div>
+                                        <div class="flex flex-wrap items-center gap-3">
+                                            <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                                <input type="checkbox" id="stt-autopaste" checked class="rounded border-slate-300">
+                                                Auto-tulis ke Catatan Pembahasan
+                                            </label>
                                         </div>
                                         <div class="flex flex-wrap gap-2">
                                             <button type="button" onclick="insertTranscript()" class="f-edit-btn px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
@@ -1619,17 +1615,177 @@
             copyText(text, 'Ringkasan rapat disalin untuk WhatsApp!');
         }
 
-        // ========== RECORDER ==========
+        /* ============================================================
+           PEREKAM SUARA & TRANSKRIPSI REAL-TIME (DIPERBAIKI)
+           ============================================================ */
         let mediaRec = null, audioChunks = [], streamRef = null, recTimer = null, recSec = 0, isPaused = false, isRec = false;
-        const STT = window.SpeechRecognition || window.webkitSpeechRecognition;
-        let recog = null, sttBuffer = '', sttActive = false;
+
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+        let recognition = null;
+        let sttRunning = false;
+        let sttManuallyStopped = true;
+        let sttFinalBuffer = '';
+        let sttBaseText = '';
+        let sttRestartTimer = null;
+        let sttWatchdog = null;
+        let lastAutoPaste = '';
+
+        function setSttStatus(msg) {
+            const el = document.getElementById('stt-status');
+            if (el) el.textContent = 'Status STT: ' + msg;
+        }
 
         function toggleRecorder() {
             const body = document.getElementById('rec-body');
             const hide = body.classList.toggle('hidden');
             document.getElementById('rec-arrow').classList.toggle('rotate-180', !hide);
-            if (!STT) document.getElementById('stt-warn').classList.remove('hidden');
+            if (!SR) {
+                document.getElementById('stt-warn').classList.remove('hidden');
+                setSttStatus('tidak didukung browser ini.');
+            } else {
+                document.getElementById('stt-warn').classList.add('hidden');
+            }
         }
+
+        function buildRecognition() {
+            if (!SR) return null;
+            const rec = new SR();
+            rec.lang = 'id-ID';
+            rec.continuous = true;
+            rec.interimResults = true;
+            rec.maxAlternatives = 1;
+
+            rec.onstart = () => {
+                sttRunning = true;
+                setSttStatus('mendengarkan suara...');
+            };
+
+            rec.onresult = (ev) => {
+                let interim = '';
+                for (let i = ev.resultIndex; i < ev.results.length; i++) {
+                    const res = ev.results[i];
+                    const txt = res[0] ? res[0].transcript : '';
+                    if (res.isFinal) {
+                        sttFinalBuffer += (sttFinalBuffer ? ' ' : '') + txt.trim();
+                    } else {
+                        interim += txt;
+                    }
+                }
+                const combined = ((sttBaseText ? sttBaseText + ' ' : '') + sttFinalBuffer + (interim ? (sttFinalBuffer ? ' ' : '') + interim : '')).trim();
+                document.getElementById('rec-transcript').value = combined;
+                document.getElementById('stt-interim').textContent = interim;
+
+                if (document.getElementById('stt-autopaste')?.checked) {
+                    autoPasteTranscript();
+                }
+            };
+
+            rec.onerror = (ev) => {
+                const err = ev.error || '';
+                if (err === 'no-speech') {
+                    setSttStatus('tidak ada suara terdeteksi, mencoba lagi...');
+                } else if (err === 'not-allowed' || err === 'service-not-allowed') {
+                    sttManuallyStopped = true;
+                    setSttStatus('izin mikrofon ditolak. Aktifkan izin mikrofon di browser.');
+                    showToast('Izin mikrofon untuk transkripsi ditolak.', 'error');
+                } else if (err === 'network') {
+                    setSttStatus('gangguan jaringan, mencoba menyambung ulang...');
+                } else if (err === 'aborted') {
+                    setSttStatus('dihentikan sementara.');
+                } else {
+                    setSttStatus('error: ' + err);
+                }
+            };
+
+            rec.onend = () => {
+                sttRunning = false;
+                if (!sttManuallyStopped && isRec && !isPaused) {
+                    clearTimeout(sttRestartTimer);
+                    sttRestartTimer = setTimeout(() => {
+                        try {
+                            rec.start();
+                            setSttStatus('menyambung ulang...');
+                        } catch (e) { /* ignore */ }
+                    }, 300);
+                }
+            };
+
+            return rec;
+        }
+
+        function startSTT() {
+            if (!SR) {
+                document.getElementById('stt-warn').classList.remove('hidden');
+                setSttStatus('tidak didukung browser ini.');
+                return;
+            }
+            if (sttRunning) return;
+            sttManuallyStopped = false;
+            sttBaseText = document.getElementById('rec-transcript').value.trim();
+            sttFinalBuffer = '';
+            if (!recognition) recognition = buildRecognition();
+            if (!recognition) return;
+
+            try {
+                recognition.start();
+                setSttStatus('menyiapkan deteksi...');
+            } catch (e) {
+                /* sudah running, restart */
+                try { recognition.stop(); } catch(_) {}
+                setTimeout(() => {
+                    try { recognition.start(); } catch(_) {}
+                }, 350);
+            }
+
+            clearInterval(sttWatchdog);
+            sttWatchdog = setInterval(() => {
+                if (!sttManuallyStopped && isRec && !isPaused && !sttRunning) {
+                    try {
+                        recognition.start();
+                        setSttStatus('auto-restart...');
+                    } catch (e) { /* ignore */ }
+                }
+            }, 2500);
+        }
+
+        function stopSTT() {
+            sttManuallyStopped = true;
+            clearTimeout(sttRestartTimer);
+            clearInterval(sttWatchdog);
+            if (recognition) {
+                try { recognition.stop(); } catch (e) {}
+            }
+            sttRunning = false;
+            setSttStatus('berhenti.');
+        }
+
+        window.restartSTT = function () {
+            if (!isRec) return showToast('Mulai rekam dulu.', 'warning');
+            stopSTT();
+            sttBaseText = document.getElementById('rec-transcript').value.trim();
+            sttFinalBuffer = '';
+            setTimeout(() => {
+                isPaused = false;
+                startSTT();
+                showToast('Deteksi suara dimulai ulang.', 'info');
+            }, 300);
+        };
+
+        function autoPasteTranscript() {
+            const ta = document.getElementById('rec-transcript');
+            const target = document.getElementById('f-pembahasan');
+            if (!ta || !target) return;
+            const current = ta.value.trim();
+            if (!current) return;
+            const block = '[Transkrip Suara - Live]\n' + current;
+            if (lastAutoPaste && target.value.includes(lastAutoPaste)) {
+                target.value = target.value.replace(lastAutoPaste, block);
+            } else {
+                target.value = target.value.trim() ? target.value.trim() + '\n\n' + block : block;
+            }
+            lastAutoPaste = block;
+        }
+
         function startRecording() {
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 return showToast('Browser tidak mendukung mikrofon.', 'error');
@@ -1648,6 +1804,7 @@
                     if (streamRef) streamRef.getTracks().forEach(t => t.stop());
                 };
                 mediaRec.start();
+
                 isRec = true;
                 isPaused = false;
                 recSec = 0;
@@ -1661,32 +1818,12 @@
                             `${String(Math.floor(recSec / 60)).padStart(2, '0')}:${String(recSec % 60).padStart(2, '0')}`;
                     }
                 }, 1000);
-                if (STT) {
-                    sttBuffer = document.getElementById('rec-transcript').value.trim();
-                    if (!recog) {
-                        recog = new STT();
-                        recog.lang = 'id-ID';
-                        recog.continuous = true;
-                        recog.interimResults = true;
-                        recog.onresult = (ev) => {
-                            let interim = '';
-                            for (let i = ev.resultIndex; i < ev.results.length; i++) {
-                                const txt = ev.results[i][0].transcript;
-                                if (ev.results[i].isFinal) sttBuffer += (sttBuffer ? ' ' : '') + txt.trim();
-                                else interim += txt;
-                            }
-                            document.getElementById('rec-transcript').value = sttBuffer;
-                            document.getElementById('stt-interim').textContent = interim;
-                        };
-                        recog.onend = () => {
-                            if (sttActive && isRec && !isPaused) {
-                                try { recog.start(); } catch(_) {}
-                            }
-                        };
-                    }
-                    sttActive = true;
-                    try { recog.start(); } catch(_) {}
-                }
+
+                // Beri jeda 350ms agar MediaRecorder tidak berebut mikrofon dengan STT
+                setTimeout(() => {
+                    if (isRec && !isPaused) startSTT();
+                }, 350);
+
                 document.getElementById('btn-rec-start').classList.add('hidden');
                 document.getElementById('btn-rec-pause').classList.remove('hidden');
                 document.getElementById('btn-rec-stop').classList.remove('hidden');
@@ -1695,29 +1832,31 @@
                 document.getElementById('rec-status').textContent = 'Merekam...';
             }).catch(() => showToast('Izin mikrofon ditolak.', 'error'));
         }
+
         function pauseRecording() {
             if (!mediaRec || !isRec) return;
             isPaused = !isPaused;
             if (isPaused) {
                 mediaRec.pause();
-                sttActive = false;
-                if (recog) { try { recog.stop(); } catch(_) {} }
+                stopSTT();
                 document.getElementById('btn-rec-pause').innerHTML = '<i class="fa-solid fa-play"></i> Lanjutkan';
                 document.getElementById('rec-status').textContent = 'Dijeda';
             } else {
                 mediaRec.resume();
-                if (recog) { sttActive = true; try { recog.start(); } catch(_) {} }
                 document.getElementById('btn-rec-pause').innerHTML = '<i class="fa-solid fa-pause"></i> Jeda';
                 document.getElementById('rec-status').textContent = 'Merekam...';
+                sttBaseText = document.getElementById('rec-transcript').value.trim();
+                sttFinalBuffer = '';
+                startSTT();
             }
         }
+
         function stopRecording() {
             if (mediaRec && isRec) mediaRec.stop();
             isRec = false;
             isPaused = false;
-            sttActive = false;
+            stopSTT();
             clearInterval(recTimer);
-            if (recog) { try { recog.stop(); } catch(_) {} }
             document.getElementById('btn-rec-start').classList.remove('hidden');
             document.getElementById('btn-rec-pause').classList.add('hidden');
             document.getElementById('btn-rec-stop').classList.add('hidden');
@@ -1727,6 +1866,7 @@
             document.getElementById('stt-interim').textContent = '';
             showToast('Rekaman selesai.', 'success');
         }
+
         function insertTranscript() {
             const txt = document.getElementById('rec-transcript').value.trim();
             if (!txt) return showToast('Transkrip masih kosong.', 'warning');
@@ -1736,10 +1876,13 @@
             target.value = target.value.trim() ? `${target.value.trim()}\n\n${block}` : block;
             showToast('Transkrip dimasukkan ke Catatan Pembahasan!', 'success');
         }
+
         function clearTranscript() {
             document.getElementById('rec-transcript').value = '';
             document.getElementById('stt-interim').textContent = '';
-            sttBuffer = '';
+            sttFinalBuffer = '';
+            sttBaseText = '';
+            lastAutoPaste = '';
         }
 
         // ========== RENDER ==========
@@ -1842,10 +1985,7 @@
             const s = document.getElementById('hf-start').value;
             const e = document.getElementById('hf-end').value;
             return meetings.filter(m => {
-                const matchQ = !q ||
-                    (m.judul || '').toLowerCase().includes(q) ||
-                    (m.pimpinan || '').toLowerCase().includes(q) ||
-                    (m.pembahasan || '').toLowerCase().includes(q);
+                const matchQ = !q || (m.judul || '').toLowerCase().includes(q) || (m.pimpinan || '').toLowerCase().includes(q) || (m.pembahasan || '').toLowerCase().includes(q);
                 return matchQ && (!j || m.jenis === j) && (!s || m.tanggal >= s) && (!e || m.tanggal <= e);
             });
         }
@@ -1888,9 +2028,7 @@
                     const ov = isOverdue(t);
                     const okSt = !st || (st === 'Overdue' ? ov : t.status === st);
                     const okPic = !pic || (t.pic || '').toLowerCase().includes(pic);
-                    const okQ = !q ||
-                        (t.deskripsi || '').toLowerCase().includes(q) ||
-                        (m.judul || '').toLowerCase().includes(q);
+                    const okQ = !q || (t.deskripsi || '').toLowerCase().includes(q) || (m.judul || '').toLowerCase().includes(q);
                     if (okSt && okPic && okQ) out.push({ mid: m.id, idx, judul: m.judul, ov, ...t });
                 });
             });
@@ -1952,7 +2090,6 @@
                 <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800"><p class="text-xs text-slate-500">Total Tugas</p><p class="text-xl font-extrabold text-slate-800 dark:text-white">${tAll}</p></div>
                 <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/30"><p class="text-xs text-emerald-700 dark:text-emerald-300">Tugas Selesai</p><p class="text-xl font-extrabold text-emerald-700 dark:text-emerald-300">${tDone}</p></div>
                 <div class="p-3 rounded-xl bg-brand-50 dark:bg-brand-900/40"><p class="text-xs text-brand-700 dark:text-brand-300">Persentase</p><p class="text-xl font-extrabold text-brand-700 dark:text-brand-300">${pct}%</p></div>`;
-
             const entries = Object.entries(absen);
             document.getElementById('tb-rep-absen').innerHTML = entries.length ? entries.map(([n, v]) => `
                 <tr>
@@ -1961,7 +2098,6 @@
                     <td class="px-4 py-2 text-right font-semibold">${Math.round((v.h / v.t) * 100)}%</td>
                 </tr>
             `).join('') : '<tr><td colspan="3" class="px-4 py-6 text-center text-slate-400">Belum ada data kehadiran.</td></tr>';
-
             document.getElementById('tb-rep-list').innerHTML = list.length ? list.map((m, i) => `
                 <tr>
                     <td class="px-4 py-2.5 text-center">${i + 1}</td>
@@ -1990,9 +2126,7 @@
             downloadCSV('tindak-lanjut.csv', ['Asal Rapat','Tugas','PIC','Batas Waktu','Status'],
                 getFilteredTasks().map(t => [t.judul, t.deskripsi, t.pic, t.batasWaktu, t.status]));
         }
-        function exportReportCSV() {
-            exportHistoryCSV();
-        }
+        function exportReportCSV() { exportHistoryCSV(); }
         function exportJSON() {
             const data = { exportedAt: new Date().toISOString(), settings, meetings };
             const a = document.createElement('a');
@@ -2163,7 +2297,7 @@
             renderAll();
 
             document.getElementById('today-badge').textContent =
-                new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+                new Date().toLocaleLocaleDateString ? new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
 
             document.getElementById('f-tanggal').value = new Date().toISOString().split('T')[0];
             document.getElementById('f-notulis').value = activeUserName;
@@ -2181,6 +2315,14 @@
                     document.getElementById('sidebar-backdrop').classList.add('hidden');
                 }
             });
+
+            if (!SR) {
+                const warn = document.getElementById('stt-warn');
+                if (warn) warn.classList.remove('hidden');
+                setSttStatus('tidak didukung browser ini (gunakan Chrome/Edge).');
+            } else {
+                setSttStatus('siap. Klik "Mulai Rekam".');
+            }
 
             navigate('dashboard');
         }
