@@ -1603,28 +1603,32 @@
                 </div>`).join('');
         }
 
+        // ========== COLLECT & SAVE MEETING ==========
         function collectForm() {
             const agenda = Array.from(document.querySelectorAll('#tb-agenda tr')).map(tr => ({
-                waktu: tr.querySelector('.a-waktu').value.trim(),
-                topik: tr.querySelector('.a-topik').value.trim(),
-                pembicara: tr.querySelector('.a-pemb').value.trim()
-            })).filter(x => x.topik);
+                waktu: tr.querySelector('.a-waktu')?.value.trim() || '',
+                topik: tr.querySelector('.a-topik')?.value.trim() || '',
+                pembicara: tr.querySelector('.a-pemb')?.value.trim() || ''
+            })).filter(a => a.topik || a.waktu || a.pembicara);
+
             const peserta = Array.from(document.querySelectorAll('#tb-peserta tr')).map(tr => ({
-                nama: tr.querySelector('.p-nama').value.trim(),
-                jabatan: tr.querySelector('.p-jab').value.trim(),
-                status: tr.querySelector('.p-stat').value
-            })).filter(x => x.nama);
+                nama: tr.querySelector('.p-nama')?.value.trim() || '',
+                jabatan: tr.querySelector('.p-jab')?.value.trim() || '',
+                status: tr.querySelector('.p-stat')?.value || 'Hadir'
+            })).filter(p => p.nama);
+
             const tindakLanjut = Array.from(document.querySelectorAll('#tb-tugas tr')).map(tr => ({
-                deskripsi: tr.querySelector('.t-desc').value.trim(),
-                pic: tr.querySelector('.t-pic').value.trim(),
-                batasWaktu: tr.querySelector('.t-dl').value,
-                status: tr.querySelector('.t-stat').value
-            })).filter(x => x.deskripsi);
-            const nomorVal = document.getElementById('f-nomor').value.trim();
+                deskripsi: tr.querySelector('.t-desc')?.value.trim() || '',
+                pic: tr.querySelector('.t-pic')?.value.trim() || '',
+                batasWaktu: tr.querySelector('.t-dl')?.value || '',
+                status: tr.querySelector('.t-stat')?.value || 'Belum dikerjakan'
+            })).filter(t => t.deskripsi);
+
             return {
+                id: document.getElementById('f-id').value || '',
                 judul: document.getElementById('f-judul').value.trim(),
                 jenis: document.getElementById('f-jenis').value,
-                nomor: nomorVal || `${settings.formatNomor}/${String(meetings.length + 1).padStart(3, '0')}`,
+                nomor: document.getElementById('f-nomor').value.trim(),
                 tanggal: document.getElementById('f-tanggal').value,
                 waktuMulai: document.getElementById('f-mulai').value,
                 waktuSelesai: document.getElementById('f-selesai').value,
@@ -1638,44 +1642,305 @@
                 agendaSesi: agenda,
                 peserta,
                 tindakLanjut,
-                lampiran: JSON.parse(JSON.stringify(currentAttachments)),
-                updatedAt: new Date().toISOString()
+                lampiran: JSON.parse(JSON.stringify(currentAttachments))
             };
         }
+
         function saveMeeting(e) {
             e.preventDefault();
-            if (activeRole === 'guru') return showToast('Peran Guru tidak memiliki izin mengubah notulen.', 'warning');
-            const id = document.getElementById('f-id').value;
+            if (activeRole === 'guru') return showToast('Peran Guru tidak dapat menyimpan notulen.', 'warning');
+
             const data = collectForm();
-            if (id) {
-                const idx = meetings.findIndex(m => m.id === id);
-                if (idx > -1) meetings[idx] = { id, ...data };
-            } else {
-                meetings.unshift({ id: 'm-' + Date.now(), ...data });
+            if (!data.judul || !data.tanggal || !data.tempat || !data.pimpinan || !data.notulis || !data.pembahasan || !data.kesimpulan) {
+                return showToast('Lengkapi semua field wajib (*).', 'warning');
             }
-            meetings.sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
+
+            const existingIndex = meetings.findIndex(m => m.id === data.id);
+            if (existingIndex >= 0) {
+                const old = meetings[existingIndex];
+                if (old.docStatus === 'Final' && activeRole !== 'kepsek') {
+                    return showToast('Dokumen Final terkunci. Hanya Kepala Yayasan dapat mengubah.', 'warning');
+                }
+                if (old.docStatus === 'Final' && activeRole === 'kepsek' && data.docStatus !== 'Final') {
+                    // allow
+                }
+                data.createdAt = old.createdAt || new Date().toISOString();
+                data.updatedAt = new Date().toISOString();
+                meetings[existingIndex] = { ...old, ...data };
+            } else {
+                data.id = data.id || 'mtg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+                data.createdAt = new Date().toISOString();
+                data.updatedAt = new Date().toISOString();
+                meetings.push(data);
+            }
+
+            if (!data.nomor) {
+                const d = new Date(data.tanggal || Date.now());
+                const seq = String(meetings.length).padStart(3, '0');
+                const base = settings.formatNomor || '421.3/NOT/2026';
+                const year = d.getFullYear();
+                data.nomor = base.replace(/\d{4}$/, year) + '-' + seq;
+                const idx = meetings.findIndex(m => m.id === data.id);
+                if (idx >= 0) meetings[idx].nomor = data.nomor;
+            }
+
             persistMeetings();
             clearAutoSave();
-            renderAll();
+
+            const badge = document.getElementById('f-badge');
             if (data.docStatus === 'Final') {
+                badge.textContent = 'FINAL (Terkunci)';
+                badge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300';
+                setFormLocked(true);
                 fireConfetti();
-                showToast('Notulen FINAL! Dokumen terkunci. 🎉', 'success');
+                showToast('Notulen difinalisasi dan dikunci.', 'success');
             } else {
-                showToast('Notulen disimpan sebagai Draft.', 'success');
+                badge.textContent = 'Draft';
+                badge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300';
+                showToast('Notulen disimpan sebagai draft.', 'success');
             }
-            navigate('history');
+
+            document.getElementById('f-id').value = data.id;
+            renderAll();
         }
-        function editMeeting(id) {
+
+        // ========== RENDER ALL (Dashboard, History, Tasks, Reports) ==========
+        function computeStats() {
+            const allTasks = meetings.flatMap(m => (m.tindakLanjut || []).map(t => ({ ...t, meeting: m })));
+            return {
+                totalMeetings: meetings.length,
+                monthMeetings: meetings.filter(m => (m.tanggal || '').slice(0, 7) === new Date().toISOString().slice(0, 7)).length,
+                belum: allTasks.filter(t => t.status === 'Belum dikerjakan' && !isOverdue(t)).length,
+                proses: allTasks.filter(t => t.status === 'Proses' && !isOverdue(t)).length,
+                overdue: allTasks.filter(t => isOverdue(t)).length,
+                selesai: allTasks.filter(t => t.status === 'Selesai').length,
+                allTasks
+            };
+        }
+
+        function renderDashboard() {
+            const s = computeStats();
+            document.getElementById('stat-total').textContent = s.totalMeetings;
+            document.getElementById('stat-month').textContent = s.monthMeetings;
+            document.getElementById('stat-belum').textContent = s.belum;
+            document.getElementById('stat-proses').textContent = s.proses;
+            document.getElementById('stat-overdue').textContent = s.overdue;
+            document.getElementById('stat-selesai').textContent = s.selesai;
+
+            const badge = document.getElementById('side-overdue-badge');
+            if (badge) {
+                badge.textContent = s.overdue;
+                badge.classList.toggle('hidden', s.overdue === 0);
+            }
+
+            const barsBox = document.getElementById('dash-progress-bars');
+            const pct = (num, den) => den ? Math.round((num / den) * 100) : 0;
+            const total = s.allTasks.length || 1;
+            barsBox.innerHTML = `
+                <div>
+                    <div class="flex justify-between text-xs mb-1"><span class="font-semibold text-slate-700 dark:text-slate-300">Belum Dikerjakan</span><span class="text-slate-500">${s.belum}/${total}</span></div>
+                    <div class="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"><div class="progress-fill h-full bg-slate-500" style="width:${pct(s.belum, total)}%"></div></div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs mb-1"><span class="font-semibold text-slate-700 dark:text-slate-300">Proses</span><span class="text-slate-500">${s.proses}/${total}</span></div>
+                    <div class="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"><div class="progress-fill h-full bg-blue-500" style="width:${pct(s.proses, total)}%"></div></div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs mb-1"><span class="font-semibold text-slate-700 dark:text-slate-300">Selesai</span><span class="text-slate-500">${s.selesai}/${total}</span></div>
+                    <div class="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"><div class="progress-fill h-full bg-emerald-500" style="width:${pct(s.selesai, total)}%"></div></div>
+                </div>`;
+
+            // Rapat terbaru
+            const recent = [...meetings].sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || '')).slice(0, 5);
+            document.getElementById('dash-recent-meetings').innerHTML = recent.length ? recent.map(m => {
+                const hadir = (m.peserta || []).filter(p => p.status === 'Hadir').length;
+                const tugasTotal = (m.tindakLanjut || []).length;
+                const tugasSelesai = (m.tindakLanjut || []).filter(t => t.status === 'Selesai').length;
+                return `
+                <div class="px-5 py-3 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer" onclick="openMeeting('${m.id}')">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <p class="text-sm font-semibold text-slate-800 dark:text-white truncate">${esc(m.judul)}</p>
+                            <p class="text-xs text-slate-500 mt-0.5">${formatDateID(m.tanggal)} • ${esc(m.tempat || '-')}</p>
+                            <p class="text-[11px] text-slate-400 mt-0.5">${esc(m.jenis || '-')} • Hadir ${hadir} peserta</p>
+                        </div>
+                        <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${m.docStatus === 'Final' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300'}">${m.docStatus || 'Draft'}</span>
+                    </div>
+                    <div class="mt-2 flex items-center gap-2 text-[11px] text-slate-500">
+                        <i class="fa-solid fa-list-check"></i> Tugas selesai: ${tugasSelesai}/${tugasTotal}
+                    </div>
+                </div>`;
+            }).join('') : '<p class="p-5 text-xs text-slate-400 text-center">Belum ada rapat.</p>';
+
+            // Overdue list
+            const overdueList = s.allTasks.filter(t => isOverdue(t)).slice(0, 5);
+            document.getElementById('dash-overdue-list').innerHTML = overdueList.length ? overdueList.map(t => `
+                <div class="px-5 py-3">
+                    <p class="text-xs font-semibold text-rose-700 dark:text-rose-300 truncate">${esc(t.deskripsi)}</p>
+                    <p class="text-[11px] text-slate-500 mt-0.5">PIC: ${esc(t.pic || '-')} • Tenggat: ${formatDateID(t.batasWaktu)}</p>
+                    <p class="text-[11px] text-slate-400 truncate">${esc(t.meeting?.judul || '-')}</p>
+                </div>`).join('') : '<p class="p-5 text-xs text-slate-400 text-center">Tidak ada tugas terlambat.</p>';
+        }
+
+        function renderHistory() {
+            const q = (document.getElementById('hf-search').value || '').toLowerCase();
+            const jenis = document.getElementById('hf-jenis').value;
+            const start = document.getElementById('hf-start').value;
+            const end = document.getElementById('hf-end').value;
+
+            let list = meetings.filter(m => {
+                if (jenis && m.jenis !== jenis) return false;
+                if (start && (m.tanggal || '') < start) return false;
+                if (end && (m.tanggal || '') > end) return false;
+                if (q) {
+                    const hay = [m.judul, m.pimpinan, m.notulis, m.tempat, ...(m.tindakLanjut || []).map(t => t.pic + ' ' + t.deskripsi)].join(' ').toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            }).sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
+
+            document.getElementById('hf-count').textContent = list.length + ' rapat';
+            document.getElementById('tb-history').innerHTML = list.length ? list.map(m => {
+                const hadir = (m.peserta || []).filter(p => p.status === 'Hadir').length;
+                const totalP = (m.peserta || []).length;
+                const tugasSelesai = (m.tindakLanjut || []).filter(t => t.status === 'Selesai').length;
+                const tugasTotal = (m.tindakLanjut || []).length;
+                return `
+                <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                    <td class="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">${formatDateID(m.tanggal)}</td>
+                    <td class="px-4 py-3">
+                        <p class="text-sm font-semibold text-slate-800 dark:text-white">${esc(m.judul)}</p>
+                        <p class="text-xs text-slate-500">${esc(m.jenis || '-')} ${m.nomor ? '• ' + esc(m.nomor) : ''}</p>
+                    </td>
+                    <td class="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                        <p>${esc(m.pimpinan || '-')}</p>
+                        <p class="text-slate-400">${esc(m.notulis || '-')}</p>
+                    </td>
+                    <td class="px-4 py-3 text-center text-xs font-semibold text-slate-700 dark:text-slate-200">${hadir}/${totalP}</td>
+                    <td class="px-4 py-3 text-center text-xs font-semibold ${tugasTotal && tugasSelesai === tugasTotal ? 'text-emerald-600' : 'text-slate-600 dark:text-slate-300'}">${tugasSelesai}/${tugasTotal}</td>
+                    <td class="px-4 py-3 text-right whitespace-nowrap">
+                        <button onclick="openMeeting('${m.id}')" class="text-brand-600 hover:underline text-xs font-semibold mr-2"><i class="fa-solid fa-pen-to-square"></i></button>
+                        <button onclick="printMeeting('${m.id}')" class="text-slate-600 dark:text-slate-300 hover:underline text-xs font-semibold mr-2"><i class="fa-solid fa-print"></i></button>
+                        <button onclick="deleteMeeting('${m.id}')" class="text-rose-500 hover:underline text-xs font-semibold"><i class="fa-solid fa-trash-can"></i></button>
+                    </td>
+                </tr>`;
+            }).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-sm text-slate-400">Tidak ditemukan data rapat.</td></tr>';
+        }
+
+        function renderTasks() {
+            const status = document.getElementById('tf-status').value;
+            const picQ = (document.getElementById('tf-pic').value || '').toLowerCase();
+            const search = (document.getElementById('tf-search').value || '').toLowerCase();
+
+            let rows = [];
+            meetings.forEach(m => {
+                (m.tindakLanjut || []).forEach((t, idx) => {
+                    let st = t.status;
+                    if (isOverdue(t)) st = 'Overdue';
+                    if (status && st !== status && t.status !== status) return;
+                    if (picQ && !(t.pic || '').toLowerCase().includes(picQ)) return;
+                    if (search && !((t.deskripsi || '') + ' ' + (m.judul || '')).toLowerCase().includes(search)) return;
+                    rows.push({ m, t, idx, st });
+                });
+            });
+
+            document.getElementById('tf-count').textContent = rows.length + ' tugas';
+            document.getElementById('tb-tracker').innerHTML = rows.length ? rows.map(({ m, t, idx, st }) => `
+                <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                    <td class="px-4 py-3 text-sm text-slate-800 dark:text-white">${esc(t.deskripsi)}</td>
+                    <td class="px-4 py-3 text-xs text-slate-500">${esc(m.judul)} <span class="block text-slate-400">${formatDateID(m.tanggal)}</span></td>
+                    <td class="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">${esc(t.pic || '-')}</td>
+                    <td class="px-4 py-3 text-xs ${isOverdue(t) ? 'text-rose-600 font-semibold' : 'text-slate-600 dark:text-slate-300'}">${formatDateID(t.batasWaktu)}</td>
+                    <td class="px-4 py-3">
+                        <select onchange="updateTaskStatus('${m.id}', ${idx}, this.value)" class="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs bg-white dark:bg-slate-800 w-full ${st === 'Overdue' ? 'text-rose-600 font-semibold' : ''}">
+                            <option value="Belum dikerjakan" ${t.status === 'Belum dikerjakan' ? 'selected' : ''}>Belum dikerjakan</option>
+                            <option value="Proses" ${t.status === 'Proses' ? 'selected' : ''}>Proses</option>
+                            <option value="Selesai" ${t.status === 'Selesai' ? 'selected' : ''}>Selesai</option>
+                        </select>
+                    </td>
+                </tr>`).join('') : '<tr><td colspan="5" class="px-4 py-8 text-center text-sm text-slate-400">Tidak ada tugas.</td></tr>';
+        }
+
+        function updateTaskStatus(meetingId, taskIndex, newStatus) {
+            const m = meetings.find(x => x.id === meetingId);
+            if (!m) return;
+            if (m.docStatus === 'Final' && activeRole !== 'kepsek') {
+                return showToast('Notulen Final terkunci.', 'warning');
+            }
+            if (!m.tindakLanjut || !m.tindakLanjut[taskIndex]) return;
+            m.tindakLanjut[taskIndex].status = newStatus;
+            persistMeetings();
+            renderAll();
+            showToast('Status tugas diperbarui.', 'success');
+        }
+
+        function renderReports() {
+            const start = document.getElementById('rep-start').value;
+            const end = document.getElementById('rep-end').value;
+            const jenis = document.getElementById('rep-jenis').value;
+
+            const filtered = meetings.filter(m => {
+                if (start && (m.tanggal || '') < start) return false;
+                if (end && (m.tanggal || '') > end) return false;
+                if (jenis && m.jenis !== jenis) return false;
+                return true;
+            }).sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
+
+            // kehadiran guru
+            const guruMap = {};
+            (settings.daftarGuru || []).forEach(g => { guruMap[g.nama] = { hadir: 0, total: 0 }; });
+            filtered.forEach(m => {
+                (m.peserta || []).forEach(p => {
+                    if (!guruMap[p.nama]) guruMap[p.nama] = { hadir: 0, total: 0 };
+                    guruMap[p.nama].total++;
+                    if (p.status === 'Hadir') guruMap[p.nama].hadir++;
+                });
+            });
+            document.getElementById('tb-rep-absen').innerHTML = Object.entries(guruMap)
+                .filter(([, v]) => v.total > 0)
+                .sort((a, b) => b[1].hadir - a[1].hadir)
+                .map(([nama, v]) => {
+                    const pct = v.total ? Math.round((v.hadir / v.total) * 100) : 0;
+                    return `<tr><td class="px-4 py-2 text-slate-700 dark:text-slate-300">${esc(nama)}</td><td class="px-4 py-2 text-center">${v.hadir}/${v.total}</td><td class="px-4 py-2 text-right font-semibold ${pct >= 80 ? 'text-emerald-600' : pct >= 50 ? 'text-amber-600' : 'text-rose-600'}">${pct}%</td></tr>`;
+                }).join('') || '<tr><td colspan="3" class="px-4 py-4 text-center text-slate-400">Belum ada data.</td></tr>';
+
+            // summary
+            const totalMeetings = filtered.length;
+            const totalHadir = filtered.reduce((acc, m) => acc + (m.peserta || []).filter(p => p.status === 'Hadir').length, 0);
+            const totalTugas = filtered.reduce((acc, m) => acc + (m.tindakLanjut || []).length, 0);
+            const totalSelesai = filtered.reduce((acc, m) => acc + (m.tindakLanjut || []).filter(t => t.status === 'Selesai').length, 0);
+            document.getElementById('rep-summary-box').innerHTML = `
+                <div class="p-3 rounded-xl bg-brand-50 dark:bg-brand-900/30"><p class="text-2xl font-extrabold text-brand-700 dark:text-brand-300">${totalMeetings}</p><p class="text-[11px] text-slate-500 mt-0.5">Rapat</p></div>
+                <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/30"><p class="text-2xl font-extrabold text-emerald-700 dark:text-emerald-300">${totalHadir}</p><p class="text-[11px] text-slate-500 mt-0.5">Total Kehadiran</p></div>
+                <div class="p-3 rounded-xl bg-blue-50 dark:bg-blue-900/30"><p class="text-2xl font-extrabold text-blue-700 dark:text-blue-300">${totalTugas}</p><p class="text-[11px] text-slate-500 mt-0.5">Total Tugas</p></div>
+                <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-900/30"><p class="text-2xl font-extrabold text-amber-700 dark:text-amber-300">${totalSelesai}</p><p class="text-[11px] text-slate-500 mt-0.5">Tugas Selesai</p></div>`;
+
+            document.getElementById('tb-rep-list').innerHTML = filtered.length ? filtered.map((m, i) => {
+                const hadir = (m.peserta || []).filter(p => p.status === 'Hadir').length;
+                const selesai = (m.tindakLanjut || []).filter(t => t.status === 'Selesai').length;
+                return `<tr>
+                    <td class="px-4 py-2.5 text-center text-xs text-slate-500">${i + 1}</td>
+                    <td class="px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300">${formatDateID(m.tanggal)}</td>
+                    <td class="px-4 py-2.5"><p class="text-sm font-semibold text-slate-800 dark:text-white">${esc(m.judul)}</p><p class="text-xs text-slate-500">${esc(m.jenis || '-')}</p></td>
+                    <td class="px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300">${esc(m.tempat || '-')}</td>
+                    <td class="px-4 py-2.5 text-center text-xs font-semibold text-slate-700 dark:text-slate-200">${hadir}</td>
+                    <td class="px-4 py-2.5 text-center text-xs font-semibold text-slate-700 dark:text-slate-200">${selesai}/${(m.tindakLanjut || []).length}</td>
+                </tr>`;
+            }).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-sm text-slate-400">Tidak ada data pada periode ini.</td></tr>';
+        }
+
+        function renderAll() {
+            renderDashboard();
+            renderHistory();
+            renderTasks();
+            renderReports();
+        }
+
+        // ========== OPEN / DELETE MEETING ==========
+        function openMeeting(id) {
             const m = meetings.find(x => x.id === id);
             if (!m) return;
             document.getElementById('f-id').value = m.id;
-            document.getElementById('f-status').value = m.docStatus || 'Draft';
-            const isFinal = m.docStatus === 'Final';
-            const badge = document.getElementById('f-badge');
-            badge.textContent = isFinal ? 'FINAL (Terkunci)' : 'Edit Draft';
-            badge.className = isFinal
-                ? 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300'
-                : 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300';
             document.getElementById('f-judul').value = m.judul || '';
             document.getElementById('f-jenis').value = m.jenis || '';
             document.getElementById('f-nomor').value = m.nomor || '';
@@ -1688,6 +1953,7 @@
             document.getElementById('f-pembahasan').value = m.pembahasan || '';
             document.getElementById('f-kesimpulan').value = m.kesimpulan || '';
             document.getElementById('f-aksesibilitas').value = m.aksesibilitas || '';
+
             document.getElementById('tb-agenda').innerHTML = '';
             (m.agendaSesi || []).forEach(a => addAgendaRow(a));
             document.getElementById('tb-peserta').innerHTML = '';
@@ -1696,567 +1962,265 @@
             (m.tindakLanjut || []).forEach(t => addTaskRow(t));
             currentAttachments = Array.isArray(m.lampiran) ? JSON.parse(JSON.stringify(m.lampiran)) : [];
             renderAttachments();
+
+            const isFinal = m.docStatus === 'Final';
+            document.getElementById('f-status').value = m.docStatus || 'Draft';
+            const badge = document.getElementById('f-badge');
+            badge.textContent = isFinal ? 'FINAL (Terkunci)' : (m.docStatus === 'Draft' ? 'Draft' : 'Draft Baru');
+            badge.className = `text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${isFinal ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300' : 'bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300'}`;
             setFormLocked(isFinal);
-            switchFormTab('notulen');
+
             navigate('form');
-            lastSavedSnapshot = snapshotForm();
+            switchFormTab('notulen');
         }
+
         function deleteMeeting(id) {
-            if (activeRole === 'guru') return showToast('Peran Guru tidak dapat menghapus notulen.', 'warning');
-            openConfirm('Hapus permanen data notulen ini?', () => {
+            if (activeRole === 'guru') return showToast('Peran Guru tidak dapat menghapus rapat.', 'warning');
+            const m = meetings.find(x => x.id === id);
+            if (!m) return;
+            if (m.docStatus === 'Final' && activeRole !== 'kepsek') {
+                return showToast('Rapat Final hanya dapat dihapus oleh Kepala Yayasan.', 'warning');
+            }
+            openConfirm(`Hapus rapat "${m.judul}"? Tindakan ini tidak dapat dibatalkan.`, () => {
                 meetings = meetings.filter(x => x.id !== id);
                 persistMeetings();
                 renderAll();
-                showToast('Notulen berhasil dihapus.', 'success');
+                showToast('Rapat dihapus.', 'success');
             });
         }
-        function copyMeetingWA() {
+
+        // ========== PRINT / EXPORT ==========
+        function buildPrintHTML(meeting) {
+            const m = meeting;
+            const hadir = (m.peserta || []).filter(p => p.status === 'Hadir').length;
+            const rowsAgenda = (m.agendaSesi || []).map((a, i) => `<tr><td>${i + 1}</td><td>${esc(a.waktu || '')}</td><td>${esc(a.topik || '')}</td><td>${esc(a.pembicara || '')}</td></tr>`).join('');
+            const rowsPeserta = (m.peserta || []).map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.nama || '')}</td><td>${esc(p.jabatan || '')}</td><td>${esc(p.status || '')}</td></tr>`).join('');
+            const rowsTugas = (m.tindakLanjut || []).map((t, i) => `<tr><td>${i + 1}</td><td>${esc(t.deskripsi || '')}</td><td>${esc(t.pic || '')}</td><td>${esc(t.batasWaktu || '')}</td><td>${esc(t.status || '')}</td></tr>`).join('');
+
+            return `
+            <div class="kop-surat">
+                <table style="width:100%;border-collapse:collapse;"><tr>
+                    <td style="width:80px;vertical-align:middle;">${settings.logoBase64 ? `<img src="${settings.logoBase64}" style="width:64px;height:64px;object-fit:contain;">` : ''}</td>
+                    <td style="text-align:center;vertical-align:middle;">
+                        <div style="font-size:14pt;font-weight:bold;text-transform:uppercase;">${esc(settings.namaSekolah || 'SEKOLAH')}</div>
+                        <div style="font-size:9pt;">${esc(settings.alamatSekolah || '')}</div>
+                        <div style="font-size:9pt;">Tahun Pelajaran ${esc(settings.tahunPelajaran || '-')}</div>
+                    </td>
+                </tr></table>
+            </div>
+            <h2 style="text-align:center;font-size:13pt;margin:6px 0 2px;text-transform:uppercase;">Notulen Rapat</h2>
+            <p style="text-align:center;font-size:9pt;margin:0 0 10px;">${esc(m.judul || '')}</p>
+            <table class="print-table">
+                <tr><th style="width:28%;">Hari / Tanggal</th><td>${formatDateID(m.tanggal)}</td><th style="width:18%;">Waktu</th><td>${esc(m.waktuMulai || '')} - ${esc(m.waktuSelesai || '')}</td></tr>
+                <tr><th>Tempat</th><td colspan="3">${esc(m.tempat || '-')}</td></tr>
+                <tr><th>Jenis Rapat</th><td>${esc(m.jenis || '-')}</td><th>Nomor</th><td>${esc(m.nomor || '-')}</td></tr>
+                <tr><th>Pimpinan Rapat</th><td>${esc(m.pimpinan || '-')}</td><th>Notulis</th><td>${esc(m.notulis || '-')}</td></tr>
+                <tr><th>Jumlah Peserta</th><td colspan="3">${(m.peserta || []).length} undangan, ${hadir} hadir</td></tr>
+            </table>
+            <h3 style="font-size:11pt;margin:12px 0 4px;">A. Agenda Pra-Rapat</h3>
+            <table class="print-table"><thead><tr><th style="width:5%;">No</th><th style="width:22%;">Waktu</th><th>Topik</th><th style="width:22%;">Pembicara</th></tr></thead><tbody>${rowsAgenda || '<tr><td colspan="4">-</td></tr>'}</tbody></table>
+            <h3 style="font-size:11pt;margin:12px 0 4px;">B. Daftar Peserta</h3>
+            <table class="print-table"><thead><tr><th style="width:5%;">No</th><th>Nama</th><th>Jabatan / Unsur</th><th style="width:16%;">Kehadiran</th></tr></thead><tbody>${rowsPeserta || '<tr><td colspan="4">-</td></tr>'}</tbody></table>
+            <h3 style="font-size:11pt;margin:12px 0 4px;">C. Catatan Pembahasan</h3>
+            <p style="white-space:pre-wrap;font-size:10.5pt;">${esc(m.pembahasan || '-')}</p>
+            <h3 style="font-size:11pt;margin:12px 0 4px;">D. Kesimpulan & Keputusan</h3>
+            <p style="white-space:pre-wrap;font-size:10.5pt;">${esc(m.kesimpulan || '-')}</p>
+            ${m.aksesibilitas ? `<h3 style="font-size:11pt;margin:12px 0 4px;">E. Catatan Akomodasi / PPI</h3><p style="white-space:pre-wrap;font-size:10.5pt;">${esc(m.aksesibilitas)}</p>` : ''}
+            <h3 style="font-size:11pt;margin:12px 0 4px;">F. Daftar Tindak Lanjut</h3>
+            <table class="print-table"><thead><tr><th style="width:5%;">No</th><th>Tugas</th><th style="width:20%;">PIC</th><th style="width:16%;">Batas Waktu</th><th style="width:14%;">Status</th></tr></thead><tbody>${rowsTugas || '<tr><td colspan="5">-</td></tr>'}</tbody></table>
+            <div class="avoid-break" style="margin-top:30px;">
+                <table style="width:100%;border-collapse:collapse;font-size:10.5pt;">
+                    <tr>
+                        <td style="width:50%;text-align:center;vertical-align:top;">
+                            <div>Mengetahui,</div>
+                            <div>Kepala Yayasan</div>
+                            <div style="height:64px;"></div>
+                            <div style="font-weight:bold;text-decoration:underline;">${esc(settings.namaKepsek || '...........................')}</div>
+                        </td>
+                        <td style="width:50%;text-align:center;vertical-align:top;">
+                            <div>${esc(settings.kota || '')}, ${formatDateID(m.tanggal)}</div>
+                            <div>Notulis</div>
+                            <div style="height:64px;"></div>
+                            <div style="font-weight:bold;text-decoration:underline;">${esc(m.notulis || '...........................')}</div>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+            <p style="margin-top:16px;font-size:8.5pt;text-align:center;color:#333;">${esc(settings.footerText || '')}</p>`;
+        }
+
+        function printMeeting(id) {
+            const m = meetings.find(x => x.id === id);
+            if (!m) return;
+            document.getElementById('print-area').innerHTML = buildPrintHTML(m);
+            window.print();
+        }
+
+        function printCurrentForm() {
             const m = collectForm();
-            if (!m.judul) return showToast('Isi Judul Rapat terlebih dahulu.', 'warning');
-            const tasks = (m.tindakLanjut || []).map((t, i) => `${i + 1}. ${t.deskripsi} (PIC: ${t.pic || '-'} | ${t.status})`).join('\n') || '-';
-            const text = `*NOTULEN RAPAT*\n*${settings.namaSekolah}*\n\n📌 *${m.judul}*\n📅 ${formatDateID(m.tanggal)} (${m.waktuMulai}-${m.waktuSelesai})\n📍 ${m.tempat}\n\n*Kesimpulan:*\n${m.kesimpulan || '-'}\n\n*Tindak Lanjut:*\n${tasks}`;
-            copyText(text, 'Ringkasan rapat disalin untuk WhatsApp!');
+            if (!m.judul) return showToast('Judul rapat belum diisi.', 'warning');
+            document.getElementById('print-area').innerHTML = buildPrintHTML(m);
+            window.print();
         }
 
-        // ========== RECORDER ==========
-        let mediaRec = null, audioChunks = [], streamRef = null, recTimer = null, recSec = 0, isPaused = false, isRec = false;
-
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-        let recognition = null;
-        let sttRunning = false;
-        let sttManuallyStopped = true;
-        let sttFinalBuffer = '';
-        let sttBaseText = '';
-        let sttRestartTimer = null;
-        let sttWatchdog = null;
-        let lastAutoPaste = '';
-
-        function setSttStatus(msg) {
-            const el = document.getElementById('stt-status');
-            if (el) el.textContent = 'Status STT: ' + msg;
+        function printAgendaOnly() {
+            const m = collectForm();
+            if (!m.judul) return showToast('Judul rapat belum diisi.', 'warning');
+            const rows = (m.agendaSesi || []).map((a, i) => `<tr><td>${i + 1}</td><td>${esc(a.waktu || '')}</td><td>${esc(a.topik || '')}</td><td>${esc(a.pembicara || '')}</td></tr>`).join('');
+            document.getElementById('print-area').innerHTML = `
+                <div class="kop-surat"><div style="text-align:center;"><div style="font-size:14pt;font-weight:bold;">${esc(settings.namaSekolah || '')}</div><div style="font-size:9pt;">${esc(settings.alamatSekolah || '')}</div></div></div>
+                <h2 style="text-align:center;font-size:13pt;">Kisi-Kisi Agenda Rapat</h2>
+                <p style="text-align:center;font-size:10pt;">${esc(m.judul)}</p>
+                <table class="print-table"><thead><tr><th>No</th><th>Waktu</th><th>Topik</th><th>Pembicara</th></tr></thead><tbody>${rows || '<tr><td colspan="4">-</td></tr>'}</tbody></table>`;
+            window.print();
         }
 
-        function toggleRecorder() {
-            const body = document.getElementById('rec-body');
-            const hide = body.classList.toggle('hidden');
-            document.getElementById('rec-arrow').classList.toggle('rotate-180', !hide);
-            if (!SR) {
-                document.getElementById('stt-warn').classList.remove('hidden');
-                setSttStatus('tidak didukung browser ini.');
-            } else {
-                document.getElementById('stt-warn').classList.add('hidden');
-            }
-        }
+        function printReport() {
+            const start = document.getElementById('rep-start').value;
+            const end = document.getElementById('rep-end').value;
+            const jenis = document.getElementById('rep-jenis').value;
+            const filtered = meetings.filter(m => {
+                if (start && (m.tanggal || '') < start) return false;
+                if (end && (m.tanggal || '') > end) return false;
+                if (jenis && m.jenis !== jenis) return false;
+                return true;
+            }).sort((a, b) => (a.tanggal || '').localeCompare(b.tanggal || ''));
 
-        function buildRecognition() {
-            if (!SR) return null;
-            const rec = new SR();
-            rec.lang = 'id-ID';
-            rec.continuous = true;
-            rec.interimResults = true;
-            rec.maxAlternatives = 1;
-
-            rec.onstart = () => {
-                sttRunning = true;
-                setSttStatus('mendengarkan suara...');
-            };
-
-            rec.onresult = (ev) => {
-                let interim = '';
-                for (let i = ev.resultIndex; i < ev.results.length; i++) {
-                    const res = ev.results[i];
-                    const txt = res[0] ? res[0].transcript : '';
-                    if (res.isFinal) {
-                        sttFinalBuffer += (sttFinalBuffer ? ' ' : '') + txt.trim();
-                    } else {
-                        interim += txt;
-                    }
-                }
-                const combined = ((sttBaseText ? sttBaseText + ' ' : '') + sttFinalBuffer + (interim ? (sttFinalBuffer ? ' ' : '') + interim : '')).trim();
-                document.getElementById('rec-transcript').value = combined;
-                document.getElementById('stt-interim').textContent = interim;
-
-                if (document.getElementById('stt-autopaste')?.checked) {
-                    autoPasteTranscript();
-                }
-                markAutoSaveDirty();
-            };
-
-            rec.onerror = (ev) => {
-                const err = ev.error || '';
-                if (err === 'no-speech') {
-                    setSttStatus('tidak ada suara terdeteksi, mencoba lagi...');
-                } else if (err === 'not-allowed' || err === 'service-not-allowed') {
-                    sttManuallyStopped = true;
-                    setSttStatus('izin mikrofon ditolak. Aktifkan izin mikrofon di browser.');
-                    showToast('Izin mikrofon untuk transkripsi ditolak.', 'error');
-                } else if (err === 'network') {
-                    setSttStatus('gangguan jaringan, mencoba menyambung ulang...');
-                } else if (err === 'aborted') {
-                    setSttStatus('dihentikan sementara.');
-                } else {
-                    setSttStatus('error: ' + err);
-                }
-            };
-
-            rec.onend = () => {
-                sttRunning = false;
-                if (!sttManuallyStopped && isRec && !isPaused) {
-                    clearTimeout(sttRestartTimer);
-                    sttRestartTimer = setTimeout(() => {
-                        try {
-                            rec.start();
-                            setSttStatus('menyambung ulang...');
-                        } catch (e) { /* ignore */ }
-                    }, 300);
-                }
-            };
-
-            return rec;
-        }
-
-        function startSTT() {
-            if (!SR) {
-                document.getElementById('stt-warn').classList.remove('hidden');
-                setSttStatus('tidak didukung browser ini.');
-                return;
-            }
-            if (sttRunning) return;
-            sttManuallyStopped = false;
-            sttBaseText = document.getElementById('rec-transcript').value.trim();
-            sttFinalBuffer = '';
-            if (!recognition) recognition = buildRecognition();
-            if (!recognition) return;
-
-            try {
-                recognition.start();
-                setSttStatus('menyiapkan deteksi...');
-            } catch (e) {
-                try { recognition.stop(); } catch(_) {}
-                setTimeout(() => {
-                    try { recognition.start(); } catch(_) {}
-                }, 350);
-            }
-
-            clearInterval(sttWatchdog);
-            sttWatchdog = setInterval(() => {
-                if (!sttManuallyStopped && isRec && !isPaused && !sttRunning) {
-                    try {
-                        recognition.start();
-                        setSttStatus('auto-restart...');
-                    } catch (e) { /* ignore */ }
-                }
-            }, 2500);
-        }
-
-        function stopSTT() {
-            sttManuallyStopped = true;
-            clearTimeout(sttRestartTimer);
-            clearInterval(sttWatchdog);
-            if (recognition) {
-                try { recognition.stop(); } catch (e) {}
-            }
-            sttRunning = false;
-            setSttStatus('berhenti.');
-        }
-
-        window.restartSTT = function () {
-            if (!isRec) return showToast('Mulai rekam dulu.', 'warning');
-            stopSTT();
-            sttBaseText = document.getElementById('rec-transcript').value.trim();
-            sttFinalBuffer = '';
-            setTimeout(() => {
-                isPaused = false;
-                startSTT();
-                showToast('Deteksi suara dimulai ulang.', 'info');
-            }, 300);
-        };
-
-        function autoPasteTranscript() {
-            const ta = document.getElementById('rec-transcript');
-            const target = document.getElementById('f-pembahasan');
-            if (!ta || !target) return;
-            const current = ta.value.trim();
-            if (!current) return;
-            const block = '[Transkrip Suara - Live]\n' + current;
-            if (lastAutoPaste && target.value.includes(lastAutoPaste)) {
-                target.value = target.value.replace(lastAutoPaste, block);
-            } else {
-                target.value = target.value.trim() ? target.value.trim() + '\n\n' + block : block;
-            }
-            lastAutoPaste = block;
-        }
-
-        function startRecording() {
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                return showToast('Browser tidak mendukung mikrofon.', 'error');
-            }
-            navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
-                streamRef = stream;
-                audioChunks = [];
-                mediaRec = new MediaRecorder(stream);
-                mediaRec.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
-                mediaRec.onstop = () => {
-                    const blob = new Blob(audioChunks, { type: 'audio/webm' });
-                    const url = URL.createObjectURL(blob);
-                    document.getElementById('rec-audio').src = url;
-                    document.getElementById('rec-download').href = url;
-                    document.getElementById('rec-player-wrap').classList.remove('hidden');
-                    if (streamRef) streamRef.getTracks().forEach(t => t.stop());
-                };
-                mediaRec.start();
-
-                isRec = true;
-                isPaused = false;
-                recSec = 0;
-                document.getElementById('rec-timer').textContent = '00:00';
-                document.getElementById('rec-player-wrap').classList.add('hidden');
-                clearInterval(recTimer);
-                recTimer = setInterval(() => {
-                    if (!isPaused) {
-                        recSec++;
-                        document.getElementById('rec-timer').textContent =
-                            `${String(Math.floor(recSec / 60)).padStart(2, '0')}:${String(recSec % 60).padStart(2, '0')}`;
-                    }
-                }, 1000);
-
-                setTimeout(() => {
-                    if (isRec && !isPaused) startSTT();
-                }, 350);
-
-                document.getElementById('btn-rec-start').classList.add('hidden');
-                document.getElementById('btn-rec-pause').classList.remove('hidden');
-                document.getElementById('btn-rec-stop').classList.remove('hidden');
-                document.getElementById('rec-badge').classList.remove('hidden');
-                document.getElementById('rec-dot').className = 'live-dot w-2.5 h-2.5 rounded-full bg-rose-500';
-                document.getElementById('rec-status').textContent = 'Merekam...';
-            }).catch(() => showToast('Izin mikrofon ditolak.', 'error'));
-        }
-
-        function pauseRecording() {
-            if (!mediaRec || !isRec) return;
-            isPaused = !isPaused;
-            if (isPaused) {
-                mediaRec.pause();
-                stopSTT();
-                document.getElementById('btn-rec-pause').innerHTML = '<i class="fa-solid fa-play"></i> Lanjutkan';
-                document.getElementById('rec-status').textContent = 'Dijeda';
-            } else {
-                mediaRec.resume();
-                document.getElementById('btn-rec-pause').innerHTML = '<i class="fa-solid fa-pause"></i> Jeda';
-                document.getElementById('rec-status').textContent = 'Merekam...';
-                sttBaseText = document.getElementById('rec-transcript').value.trim();
-                sttFinalBuffer = '';
-                startSTT();
-            }
-        }
-
-        function stopRecording() {
-            if (mediaRec && isRec) mediaRec.stop();
-            isRec = false;
-            isPaused = false;
-            stopSTT();
-            clearInterval(recTimer);
-            document.getElementById('btn-rec-start').classList.remove('hidden');
-            document.getElementById('btn-rec-pause').classList.add('hidden');
-            document.getElementById('btn-rec-stop').classList.add('hidden');
-            document.getElementById('rec-badge').classList.add('hidden');
-            document.getElementById('rec-dot').className = 'w-2.5 h-2.5 rounded-full bg-slate-400';
-            document.getElementById('rec-status').textContent = 'Siap';
-            document.getElementById('stt-interim').textContent = '';
-            showToast('Rekaman selesai.', 'success');
-            saveDraftNow(true);
-        }
-
-        function insertTranscript() {
-            const txt = document.getElementById('rec-transcript').value.trim();
-            if (!txt) return showToast('Transkrip masih kosong.', 'warning');
-            const target = document.getElementById('f-pembahasan');
-            const jam = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-            const block = `[Transkrip Suara - ${jam} WIB]\n${txt}`;
-            target.value = target.value.trim() ? `${target.value.trim()}\n\n${block}` : block;
-            showToast('Transkrip dimasukkan ke Catatan Pembahasan!', 'success');
-            markAutoSaveDirty();
-        }
-
-        function clearTranscript() {
-            document.getElementById('rec-transcript').value = '';
-            document.getElementById('stt-interim').textContent = '';
-            sttFinalBuffer = '';
-            sttBaseText = '';
-            lastAutoPaste = '';
-            markAutoSaveDirty();
-        }
-
-        // ========== RENDER ==========
-        function animateNumber(el, target) {
-            const current = parseInt(el.textContent) || 0;
-            if (current === target) return;
-            const duration = 400;
-            const start = performance.now();
-            function step(now) {
-                const p = Math.min((now - start) / duration, 1);
-                el.textContent = Math.round(current + (target - current) * p);
-                if (p < 1) requestAnimationFrame(step);
-            }
-            requestAnimationFrame(step);
-        }
-
-        function renderAll() {
-            renderDashboard();
-            renderHistory();
-            renderTasks();
-            renderReports();
-        }
-
-        function renderDashboard() {
-            const monthPrefix = new Date().toISOString().slice(0, 7);
-            let belum = 0, proses = 0, selesai = 0, overdue = 0;
-            const alerts = [];
-            meetings.forEach(m => {
-                (m.tindakLanjut || []).forEach(t => {
-                    const ov = isOverdue(t);
-                    if (t.status === 'Selesai') selesai++;
-                    else if (t.status === 'Proses') proses++;
-                    else belum++;
-                    if (ov) overdue++;
-                    if (t.status !== 'Selesai') alerts.push({ ...t, ov, judul: m.judul });
-                });
-            });
-            animateNumber(document.getElementById('stat-total'), meetings.length);
-            animateNumber(document.getElementById('stat-month'), meetings.filter(m => (m.tanggal || '').startsWith(monthPrefix)).length);
-            animateNumber(document.getElementById('stat-belum'), belum);
-            animateNumber(document.getElementById('stat-proses'), proses);
-            animateNumber(document.getElementById('stat-overdue'), overdue);
-            animateNumber(document.getElementById('stat-selesai'), selesai);
-
-            const badge = document.getElementById('side-overdue-badge');
-            badge.textContent = overdue;
-            badge.classList.toggle('hidden', overdue === 0);
-
-            const totalT = belum + proses + selesai;
-            const bars = [
-                { label: 'Belum Dikerjakan', val: belum, col: 'from-slate-400 to-slate-300' },
-                { label: 'Sedang Proses', val: proses, col: 'from-blue-500 to-blue-400' },
-                { label: 'Selesai', val: selesai, col: 'from-emerald-500 to-emerald-400' }
-            ];
-            document.getElementById('dash-progress-bars').innerHTML = bars.map(b => {
-                const p = totalT ? Math.round((b.val / totalT) * 100) : 0;
-                return `<div>
-                    <div class="flex justify-between text-xs mb-1.5">
-                        <span class="font-semibold text-slate-700 dark:text-slate-300">${b.label}</span>
-                        <span class="text-slate-500 font-medium">${b.val} (${p}%)</span>
-                    </div>
-                    <div class="w-full h-3 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                        <div class="progress-fill h-full bg-gradient-to-r ${b.col} rounded-full" style="width:${p}%"></div>
-                    </div>
-                </div>`;
+            const rows = filtered.map((m, i) => {
+                const hadir = (m.peserta || []).filter(p => p.status === 'Hadir').length;
+                const selesai = (m.tindakLanjut || []).filter(t => t.status === 'Selesai').length;
+                return `<tr><td>${i + 1}</td><td>${formatDateID(m.tanggal)}</td><td>${esc(m.judul || '')}</td><td>${esc(m.tempat || '')}</td><td>${hadir}</td><td>${selesai}/${(m.tindakLanjut || []).length}</td></tr>`;
             }).join('');
 
-            document.getElementById('dash-recent-meetings').innerHTML = meetings.length
-                ? meetings.slice(0, 5).map(m => `
-                    <div class="p-4 flex items-center justify-between gap-2 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition group">
-                        <div class="min-w-0">
-                            <span class="text-[10px] font-semibold bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300 px-2 py-0.5 rounded-full">${esc(m.jenis)}</span>
-                            ${m.docStatus === 'Final' ? '<span class="ml-1 text-[10px] font-semibold bg-amber-50 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded-full">Final</span>' : ''}
-                            <p class="font-semibold text-slate-800 dark:text-white text-sm truncate mt-1">${esc(m.judul)}</p>
-                            <p class="text-xs text-slate-500">${formatDateID(m.tanggal)} &bull; ${esc(m.tempat)}</p>
-                        </div>
-                        <div class="flex gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button onclick="printById('${m.id}')" class="p-2 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition" title="Cetak"><i class="fa-solid fa-print"></i></button>
-                            <button onclick="editMeeting('${m.id}')" class="p-2 text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/40 rounded-lg transition" title="Buka"><i class="fa-solid fa-pen-to-square"></i></button>
-                        </div>
-                    </div>`).join('')
-                : '<div class="p-8 text-center text-xs text-slate-400">Belum ada data rapat. Klik "Rapat Baru" untuk memulai.</div>';
-
-            alerts.sort((a, b) => (a.batasWaktu || '9999').localeCompare(b.batasWaktu || '9999'));
-            document.getElementById('dash-overdue-list').innerHTML = alerts.length
-                ? alerts.slice(0, 5).map(t => `
-                    <div class="p-3.5 ${t.ov ? 'bg-rose-50/40 dark:bg-rose-900/10' : ''}">
-                        <div class="flex justify-between gap-2">
-                            <p class="text-xs font-semibold text-slate-800 dark:text-white">${esc(t.deskripsi)}</p>
-                            ${t.ov ? '<span class="text-[10px] font-bold bg-rose-600 text-white px-2 py-0.5 rounded-full shrink-0 h-fit shadow-lg shadow-rose-500/30">Terlambat</span>' : ''}
-                        </div>
-                        <p class="text-[11px] text-slate-500 mt-1">PIC: ${esc(t.pic || '-')} &bull; ${t.batasWaktu ? formatDateID(t.batasWaktu) : '-'}</p>
-                    </div>`).join('')
-                : '<div class="p-8 text-center text-xs text-slate-400">Semua tugas selesai! 🎉</div>';
+            document.getElementById('print-area').innerHTML = `
+                <div class="kop-surat"><div style="text-align:center;"><div style="font-size:14pt;font-weight:bold;">${esc(settings.namaSekolah || '')}</div><div style="font-size:9pt;">${esc(settings.alamatSekolah || '')}</div></div></div>
+                <h2 style="text-align:center;font-size:13pt;">Laporan Kegiatan Rapat</h2>
+                <p style="text-align:center;font-size:9pt;">Periode: ${start ? formatDateID(start) : '-'} s.d. ${end ? formatDateID(end) : '-'} ${jenis ? '• ' + esc(jenis) : ''}</p>
+                <table class="print-table"><thead><tr><th>No</th><th>Tanggal</th><th>Judul</th><th>Tempat</th><th>Hadir</th><th>Tugas Selesai</th></tr></thead><tbody>${rows || '<tr><td colspan="6">-</td></tr>'}</tbody></table>
+                <p style="margin-top:20px;font-size:8.5pt;text-align:center;">${esc(settings.footerText || '')}</p>`;
+            window.print();
         }
 
-        function getFilteredHistory() {
-            const q = document.getElementById('hf-search').value.toLowerCase();
-            const j = document.getElementById('hf-jenis').value;
-            const s = document.getElementById('hf-start').value;
-            const e = document.getElementById('hf-end').value;
-            return meetings.filter(m => {
-                const matchQ = !q || (m.judul || '').toLowerCase().includes(q) || (m.pimpinan || '').toLowerCase().includes(q) || (m.pembahasan || '').toLowerCase().includes(q);
-                return matchQ && (!j || m.jenis === j) && (!s || m.tanggal >= s) && (!e || m.tanggal <= e);
-            });
-        }
-        function renderHistory() {
-            const list = getFilteredHistory();
-            document.getElementById('hf-count').textContent = `${list.length} rapat ditemukan`;
-            document.getElementById('tb-history').innerHTML = list.length ? list.map(m => {
-                const hadir = (m.peserta || []).filter(p => p.status === 'Hadir').length;
-                const tl = m.tindakLanjut || [];
-                const done = tl.filter(t => t.status === 'Selesai').length;
-                return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                    <td class="px-4 py-3 whitespace-nowrap font-medium text-slate-700 dark:text-slate-300">${formatDateID(m.tanggal)}</td>
-                    <td class="px-4 py-3">
-                        <span class="text-[10px] font-semibold bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300 px-2 py-0.5 rounded-full">${esc(m.jenis)}</span>
-                        ${m.docStatus === 'Final' ? '<span class="ml-1 text-[10px] font-semibold bg-amber-50 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded-full">Final</span>' : ''}
-                        <p class="font-semibold text-slate-800 dark:text-white mt-0.5">${esc(m.judul)}</p>
-                    </td>
-                    <td class="px-4 py-3 text-xs">
-                        <p class="font-medium text-slate-700 dark:text-slate-300">${esc(m.pimpinan)}</p>
-                        <p class="text-slate-500">Notulis: ${esc(m.notulis)}</p>
-                    </td>
-                    <td class="px-4 py-3 text-center">${hadir}</td>
-                    <td class="px-4 py-3 text-center"><span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">${done}/${tl.length}</span></td>
-                    <td class="px-4 py-3 text-right whitespace-nowrap">
-                        <button onclick="printById('${m.id}')" class="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition" title="Cetak"><i class="fa-solid fa-print"></i></button>
-                        <button onclick="editMeeting('${m.id}')" class="p-1.5 text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/40 rounded-lg transition" title="Edit"><i class="fa-solid fa-pen-to-square"></i></button>
-                        <button onclick="deleteMeeting('${m.id}')" class="p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30 rounded-lg transition" title="Hapus"><i class="fa-solid fa-trash-can"></i></button>
-                    </td>
-                </tr>`;
-            }).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-xs text-slate-400">Tidak ada riwayat rapat.</td></tr>';
-        }
-
-        function getFilteredTasks() {
-            const st = document.getElementById('tf-status').value;
-            const pic = document.getElementById('tf-pic').value.toLowerCase();
-            const q = document.getElementById('tf-search').value.toLowerCase();
-            const out = [];
-            meetings.forEach(m => {
-                (m.tindakLanjut || []).forEach((t, idx) => {
-                    const ov = isOverdue(t);
-                    const okSt = !st || (st === 'Overdue' ? ov : t.status === st);
-                    const okPic = !pic || (t.pic || '').toLowerCase().includes(pic);
-                    const okQ = !q || (t.deskripsi || '').toLowerCase().includes(q) || (m.judul || '').toLowerCase().includes(q);
-                    if (okSt && okPic && okQ) out.push({ mid: m.id, idx, judul: m.judul, ov, ...t });
+        function copyMeetingWA() {
+            const m = collectForm();
+            if (!m.judul) return showToast('Judul rapat belum diisi.', 'warning');
+            const hadir = (m.peserta || []).filter(p => p.status === 'Hadir').length;
+            const lines = [
+                `*NOTULEN RAPAT - ${settings.namaSekolah}*`,
+                ``,
+                `Judul: ${m.judul}`,
+                `Jenis: ${m.jenis}`,
+                `Tanggal: ${formatDateID(m.tanggal)}`,
+                `Waktu: ${m.waktuMulai} - ${m.waktuSelesai}`,
+                `Tempat: ${m.tempat}`,
+                `Pimpinan: ${m.pimpinan}`,
+                `Notulis: ${m.notulis}`,
+                `Hadir: ${hadir}/${(m.peserta || []).length}`,
+                ``,
+                `*Pembahasan:*`,
+                m.pembahasan,
+                ``,
+                `*Kesimpulan:*`,
+                m.kesimpulan
+            ];
+            if (m.tindakLanjut && m.tindakLanjut.length) {
+                lines.push('', '*Tindak Lanjut:*');
+                m.tindakLanjut.forEach((t, i) => {
+                    lines.push(`${i + 1}. ${t.deskripsi} — ${t.pic || '-'} (${t.batasWaktu ? formatDateID(t.batasWaktu) : '-'})`);
                 });
-            });
-            return out;
-        }
-        function renderTasks() {
-            const rows = getFilteredTasks();
-            document.getElementById('tf-count').textContent = `${rows.length} tugas`;
-            document.getElementById('tb-tracker').innerHTML = rows.length ? rows.map(r => `
-                <tr class="${r.ov ? 'bg-rose-50/40 dark:bg-rose-900/10' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}">
-                    <td class="px-4 py-3 font-medium text-slate-800 dark:text-white">
-                        ${esc(r.deskripsi)}
-                        ${r.ov ? '<span class="ml-1 text-[10px] font-bold bg-rose-600 text-white px-2 py-0.5 rounded-full shadow-lg shadow-rose-500/30">Terlambat</span>' : ''}
-                    </td>
-                    <td class="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">${esc(r.judul)}</td>
-                    <td class="px-4 py-3 text-xs">${esc(r.pic || '-')}</td>
-                    <td class="px-4 py-3 text-xs ${r.ov ? 'text-rose-600 font-bold' : ''}">${r.batasWaktu ? formatDateID(r.batasWaktu) : '-'}</td>
-                    <td class="px-4 py-3">
-                        <select onchange="updateTaskStatus('${r.mid}',${r.idx},this.value)" class="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs font-semibold bg-white dark:bg-slate-800 transition focus:ring-2 focus:ring-brand-500 outline-none">
-                            <option value="Belum dikerjakan" ${r.status === 'Belum dikerjakan' ? 'selected' : ''}>Belum dikerjakan</option>
-                            <option value="Proses" ${r.status === 'Proses' ? 'selected' : ''}>Proses</option>
-                            <option value="Selesai" ${r.status === 'Selesai' ? 'selected' : ''}>Selesai</option>
-                        </select>
-                    </td>
-                </tr>`).join('') : '<tr><td colspan="5" class="px-4 py-8 text-center text-xs text-slate-400">Tidak ada tugas tindak lanjut.</td></tr>';
-        }
-        function updateTaskStatus(mid, idx, val) {
-            const m = meetings.find(x => x.id === mid);
-            if (!m || !m.tindakLanjut[idx]) return;
-            m.tindakLanjut[idx].status = val;
-            persistMeetings();
-            renderAll();
-            if (val === 'Selesai') showToast('Tugas selesai! 🎉', 'success');
-            else showToast('Status tugas diperbarui.', 'success');
+            }
+            copyText(lines.join('\n'), 'Teks notulen disalin untuk WhatsApp.');
         }
 
-        function renderReports() {
-            const s = document.getElementById('rep-start').value;
-            const e = document.getElementById('rep-end').value;
-            const j = document.getElementById('rep-jenis').value;
-            const list = meetings.filter(m => (!s || m.tanggal >= s) && (!e || m.tanggal <= e) && (!j || m.jenis === j));
-
-            const absen = {};
-            let tAll = 0, tDone = 0;
-            list.forEach(m => {
-                (m.peserta || []).forEach(p => {
-                    if (!absen[p.nama]) absen[p.nama] = { h: 0, t: 0 };
-                    absen[p.nama].t++;
-                    if (p.status === 'Hadir') absen[p.nama].h++;
-                });
-                (m.tindakLanjut || []).forEach(t => {
-                    tAll++;
-                    if (t.status === 'Selesai') tDone++;
-                });
-            });
-            const pct = tAll ? Math.round((tDone / tAll) * 100) : 0;
-            document.getElementById('rep-summary-box').innerHTML = `
-                <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800"><p class="text-xs text-slate-500">Total Rapat</p><p class="text-xl font-extrabold text-slate-800 dark:text-white">${list.length}</p></div>
-                <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800"><p class="text-xs text-slate-500">Total Tugas</p><p class="text-xl font-extrabold text-slate-800 dark:text-white">${tAll}</p></div>
-                <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/30"><p class="text-xs text-emerald-700 dark:text-emerald-300">Tugas Selesai</p><p class="text-xl font-extrabold text-emerald-700 dark:text-emerald-300">${tDone}</p></div>
-                <div class="p-3 rounded-xl bg-brand-50 dark:bg-brand-900/40"><p class="text-xs text-brand-700 dark:text-brand-300">Persentase</p><p class="text-xl font-extrabold text-brand-700 dark:text-brand-300">${pct}%</p></div>`;
-            const entries = Object.entries(absen);
-            document.getElementById('tb-rep-absen').innerHTML = entries.length ? entries.map(([n, v]) => `
-                <tr>
-                    <td class="px-4 py-2 font-medium">${esc(n)}</td>
-                    <td class="px-4 py-2 text-center">${v.h}/${v.t}</td>
-                    <td class="px-4 py-2 text-right font-semibold">${Math.round((v.h / v.t) * 100)}%</td>
-                </tr>
-            `).join('') : '<tr><td colspan="3" class="px-4 py-6 text-center text-slate-400">Belum ada data kehadiran.</td></tr>';
-            document.getElementById('tb-rep-list').innerHTML = list.length ? list.map((m, i) => `
-                <tr>
-                    <td class="px-4 py-2.5 text-center">${i + 1}</td>
-                    <td class="px-4 py-2.5 whitespace-nowrap">${formatDateID(m.tanggal)}</td>
-                    <td class="px-4 py-2.5 font-semibold text-slate-800 dark:text-white">${esc(m.judul)}<br><span class="text-xs font-normal text-slate-500">${esc(m.jenis)}</span></td>
-                    <td class="px-4 py-2.5">${esc(m.tempat)}</td>
-                    <td class="px-4 py-2.5 text-center">${(m.peserta || []).filter(p => p.status === 'Hadir').length}</td>
-                    <td class="px-4 py-2.5 text-center">${(m.tindakLanjut || []).filter(t => t.status === 'Selesai').length}/${(m.tindakLanjut || []).length}</td>
-                </tr>
-            `).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-xs text-slate-400">Tidak ada kegiatan pada periode ini.</td></tr>';
-        }
-
-        // ========== EXPORT ==========
-        function downloadCSV(name, headers, rows) {
-            const csv = [headers.join(','), ...rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+        // ========== CSV EXPORT ==========
+        function downloadCSV(filename, rows) {
+            const csv = rows.map(r => r.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+            const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
-            a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }));
-            a.download = name;
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
             a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('File CSV diunduh.', 'success');
         }
+
         function exportHistoryCSV() {
-            downloadCSV('riwayat-rapat.csv', ['Tanggal','Nomor','Judul','Jenis','Status','Tempat','Pimpinan'],
-                getFilteredHistory().map(m => [m.tanggal, m.nomor, m.judul, m.jenis, m.docStatus, m.tempat, m.pimpinan]));
+            const rows = [['Tanggal', 'Judul', 'Jenis', 'Tempat', 'Pimpinan', 'Notulis', 'Status', 'Hadir', 'Tugas Selesai', 'Total Tugas']];
+            [...meetings].sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || '')).forEach(m => {
+                const hadir = (m.peserta || []).filter(p => p.status === 'Hadir').length;
+                const selesai = (m.tindakLanjut || []).filter(t => t.status === 'Selesai').length;
+                rows.push([m.tanggal, m.judul, m.jenis, m.tempat, m.pimpinan, m.notulis, m.docStatus, hadir, selesai, (m.tindakLanjut || []).length]);
+            });
+            downloadCSV('riwayat-rapat.csv', rows);
         }
+
         function exportTasksCSV() {
-            downloadCSV('tindak-lanjut.csv', ['Asal Rapat','Tugas','PIC','Batas Waktu','Status'],
-                getFilteredTasks().map(t => [t.judul, t.deskripsi, t.pic, t.batasWaktu, t.status]));
+            const rows = [['Rapat', 'Tanggal', 'Tugas', 'PIC', 'Batas Waktu', 'Status']];
+            meetings.forEach(m => {
+                (m.tindakLanjut || []).forEach(t => {
+                    rows.push([m.judul, m.tanggal, t.deskripsi, t.pic, t.batasWaktu, isOverdue(t) ? 'Overdue' : t.status]);
+                });
+            });
+            downloadCSV('tindak-lanjut.csv', rows);
         }
-        function exportReportCSV() { exportHistoryCSV(); }
+
+        function exportReportCSV() {
+            const start = document.getElementById('rep-start').value;
+            const end = document.getElementById('rep-end').value;
+            const jenis = document.getElementById('rep-jenis').value;
+            const filtered = meetings.filter(m => {
+                if (start && (m.tanggal || '') < start) return false;
+                if (end && (m.tanggal || '') > end) return false;
+                if (jenis && m.jenis !== jenis) return false;
+                return true;
+            });
+            const rows = [['No', 'Tanggal', 'Judul', 'Jenis', 'Tempat', 'Hadir', 'Tugas Selesai', 'Total Tugas']];
+            filtered.forEach((m, i) => {
+                const hadir = (m.peserta || []).filter(p => p.status === 'Hadir').length;
+                const selesai = (m.tindakLanjut || []).filter(t => t.status === 'Selesai').length;
+                rows.push([i + 1, m.tanggal, m.judul, m.jenis, m.tempat, hadir, selesai, (m.tindakLanjut || []).length]);
+            });
+            downloadCSV('laporan-kegiatan.csv', rows);
+        }
+
+        // ========== BACKUP JSON ==========
         function exportJSON() {
-            const data = { exportedAt: new Date().toISOString(), settings, meetings };
+            const payload = { exportedAt: new Date().toISOString(), settings, meetings };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
-            a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-            a.download = `backup-notulen-${new Date().toISOString().split('T')[0]}.json`;
+            a.href = url;
+            a.download = 'backup-agenda-notulen.json';
+            document.body.appendChild(a);
             a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
             showToast('Backup JSON diunduh.', 'success');
         }
+
         function importJSON(e) {
             const file = e.target.files[0];
             if (!file) return;
             const reader = new FileReader();
-            reader.onload = () => {
+            reader.onload = (ev) => {
                 try {
-                    const data = JSON.parse(reader.result);
-                    if (data.settings) {
-                        settings = { ...DEFAULT_SETTINGS, ...data.settings };
-                        persistSettings();
-                    }
-                    if (Array.isArray(data.meetings)) {
+                    const data = JSON.parse(ev.target.result);
+                    if (!data || !Array.isArray(data.meetings)) throw new Error('Format tidak valid.');
+                    openConfirm('Ganti seluruh data rapat dan pengaturan dengan isi file backup?', () => {
                         meetings = data.meetings;
+                        if (data.settings) {
+                            settings = { ...DEFAULT_SETTINGS, ...data.settings };
+                            persistSettings();
+                            applySettingsToUI();
+                        }
                         persistMeetings();
-                    }
-                    applySettingsToUI();
-                    renderAll();
-                    showToast('Data berhasil dipulihkan!', 'success');
-                } catch {
+                        renderAll();
+                        showToast('Restore backup berhasil.', 'success');
+                    });
+                } catch (err) {
                     showToast('File JSON tidak valid.', 'error');
                 }
             };
@@ -2264,194 +2228,207 @@
             e.target.value = '';
         }
 
-        // ========== PRINT ==========
-        function kopHTML() {
-            const logo = settings.logoBase64
-                ? `<img src="${settings.logoBase64}" style="width:70px;height:70px;object-fit:contain;">`
-                : `<div style="width:70px;height:70px;border:1px solid #999;display:flex;align-items:center;justify-content:center;font-size:9pt;">LOGO</div>`;
-            return `<div class="kop-surat" style="display:flex;align-items:center;gap:14px;">
-                ${logo}
-                <div style="flex:1;text-align:center;">
-                    <h2 style="margin:0;font-size:15pt;font-weight:bold;text-transform:uppercase;">${esc(settings.namaSekolah)}</h2>
-                    <p style="margin:2px 0;font-size:10pt;">${esc(settings.alamatSekolah)}</p>
-                    <p style="margin:0;font-size:10pt;font-weight:bold;">Tahun Pelajaran ${esc(settings.tahunPelajaran)}</p>
-                </div>
-                <div style="width:70px;"></div>
-            </div>`;
-        }
-        function verCode(m) {
-            const str = `${m.nomor || ''}-${m.tanggal || ''}-${m.judul || ''}`;
-            let h = 0;
-            for (let i = 0; i < str.length; i++) h = ((h << 5) - h) + str.charCodeAt(i);
-            return `ARS-${Math.abs(h).toString(16).toUpperCase().padStart(6, '0')}`;
-        }
-        function printById(id) {
-            const m = meetings.find(x => x.id === id);
-            if (!m) return;
-            renderPrintNotulen(m);
-            window.print();
-        }
-        function printCurrentForm() {
-            const m = collectForm();
-            if (!m.judul) return showToast('Isi Judul Rapat terlebih dahulu.', 'warning');
-            renderPrintNotulen(m);
-            window.print();
-        }
-        function printAgendaOnly() {
-            const m = collectForm();
-            const rows = (m.agendaSesi || []).map((a, i) =>
-                `<tr><td style="text-align:center;">${i + 1}</td><td>${esc(a.waktu)}</td><td>${esc(a.topik)}</td><td>${esc(a.pembicara)}</td></tr>`
-            ).join('');
-            document.getElementById('print-area').innerHTML = `${kopHTML()}
-                <h3 style="text-align:center;text-decoration:underline;margin:0 0 12px;">AGENDA PRA-RAPAT</h3>
-                <p><strong>${esc(m.judul)}</strong> — ${formatDateID(m.tanggal)} (${m.waktuMulai}-${m.waktuSelesai} WIB) di ${esc(m.tempat)}</p>
-                <table class="print-table"><thead><tr>
-                    <th style="width:32px;text-align:center;">No</th><th>Waktu</th><th>Topik</th><th>Pembicara</th>
-                </tr></thead><tbody>${rows}</tbody></table>`;
-            window.print();
-        }
-        function renderPrintNotulen(m) {
-            const tasks = (m.tindakLanjut || []).length
-                ? `<table class="print-table"><thead><tr>
-                    <th style="width:30px;text-align:center;">No</th><th>Tugas</th>
-                    <th style="width:130px;">PIC</th><th style="width:95px;">Tenggat</th><th style="width:90px;">Status</th>
-                </tr></thead><tbody>${m.tindakLanjut.map((t, i) =>
-                    `<tr><td style="text-align:center;">${i + 1}</td><td>${esc(t.deskripsi)}</td><td>${esc(t.pic)}</td><td>${formatDateID(t.batasWaktu)}</td><td>${esc(t.status)}</td></tr>`
-                ).join('')}</tbody></table>`
-                : '<p style="font-style:italic;">Tidak ada tindak lanjut khusus.</p>';
+        // ========== RECORDER + STT ==========
+        let mediaRecorder = null;
+        let recordedChunks = [];
+        let recTimerInterval = null;
+        let recSeconds = 0;
+        let recognition = null;
+        let isRecording = false;
 
-            const hadir = (m.peserta || []).length
-                ? `<table class="print-table"><thead><tr>
-                    <th style="width:30px;text-align:center;">No</th><th>Nama</th><th>Jabatan</th><th style="width:85px;text-align:center;">Status</th>
-                </tr></thead><tbody>${m.peserta.map((p, i) =>
-                    `<tr><td style="text-align:center;">${i + 1}</td><td>${esc(p.nama)}</td><td>${esc(p.jabatan)}</td><td style="text-align:center;">${esc(p.status)}</td></tr>`
-                ).join('')}</tbody></table>`
-                : '<p style="font-style:italic;">Belum ada daftar hadir.</p>';
-
-            document.getElementById('print-area').innerHTML = `
-                ${kopHTML()}
-                <div style="text-align:center;margin-bottom:12px;">
-                    <h3 style="margin:0;text-decoration:underline;">NOTULEN RAPAT</h3>
-                    <p style="margin:2px 0;font-size:10pt;">Nomor: ${esc(m.nomor)} | Status: <strong>${esc(m.docStatus || 'Draft')}</strong></p>
-                </div>
-                <table style="width:100%;font-size:10.5pt;margin-bottom:10px;">
-                    <tr><td style="width:130px;"><strong>Judul Rapat</strong></td><td style="width:10px;">:</td><td>${esc(m.judul)}</td></tr>
-                    <tr><td><strong>Jenis Rapat</strong></td><td>:</td><td>${esc(m.jenis)}</td></tr>
-                    <tr><td><strong>Tanggal / Waktu</strong></td><td>:</td><td>${formatDateID(m.tanggal)} | ${esc(m.waktuMulai)} - ${esc(m.waktuSelesai)} WIB</td></tr>
-                    <tr><td><strong>Tempat</strong></td><td>:</td><td>${esc(m.tempat)}</td></tr>
-                    <tr><td><strong>Pimpinan / Notulis</strong></td><td>:</td><td>${esc(m.pimpinan)} / ${esc(m.notulis)}</td></tr>
-                </table>
-                <h4 style="margin:10px 0 4px;">A. Pembahasan</h4>
-                <div style="white-space:pre-line;padding-left:12px;">${esc(m.pembahasan)}</div>
-                <h4 style="margin:10px 0 4px;">B. Kesimpulan & Keputusan</h4>
-                <div style="white-space:pre-line;padding-left:12px;">${esc(m.kesimpulan)}</div>
-                ${m.aksesibilitas ? `<div style="margin-top:8px;border:1px solid #000;padding:6px;font-size:10pt;"><strong>Catatan Aksesibilitas / PPI:</strong> ${esc(m.aksesibilitas)}</div>` : ''}
-                <div class="avoid-break"><h4 style="margin:12px 0 4px;">C. Tindak Lanjut</h4>${tasks}</div>
-                <div class="avoid-break"><h4 style="margin:12px 0 4px;">D. Daftar Hadir</h4>${hadir}</div>
-                <div class="avoid-break" style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:26px;font-size:10pt;">
-                    <div style="text-align:center;width:38%;">
-                        <p>Mengetahui,<br>Kepala Yayasan</p><br><br><br>
-                        <p style="font-weight:bold;text-decoration:underline;">${esc(settings.namaKepsek)}</p>
-                    </div>
-                    <div style="text-align:center;width:20%;border:1px solid #000;padding:5px;font-size:8pt;">
-                        <strong>KODE ARSIP</strong><br><span style="font-family:monospace;font-weight:bold;">${verCode(m)}</span>
-                    </div>
-                    <div style="text-align:center;width:38%;">
-                        <p>${esc(settings.kota)}, ${formatDateID(new Date().toISOString().split('T')[0])}<br>Notulis</p><br><br><br>
-                        <p style="font-weight:bold;text-decoration:underline;">${esc(m.notulis)}</p>
-                    </div>
-                </div>
-                <p style="margin-top:16px;font-size:8.5pt;color:#555;text-align:center;border-top:1px dashed #ccc;padding-top:4px;">${esc(settings.footerText)}</p>`;
+        function toggleRecorder() {
+            document.getElementById('rec-body').classList.toggle('hidden');
+            const arrow = document.getElementById('rec-arrow');
+            arrow.style.transform = document.getElementById('rec-body').classList.contains('hidden') ? '' : 'rotate(180deg)';
         }
-        function printReport() {
-            const s = document.getElementById('rep-start').value;
-            const e = document.getElementById('rep-end').value;
-            const j = document.getElementById('rep-jenis').value;
-            const list = meetings.filter(m => (!s || m.tanggal >= s) && (!e || m.tanggal <= e) && (!j || m.jenis === j));
-            const rows = list.map((m, i) => `<tr>
-                <td style="text-align:center;">${i + 1}</td>
-                <td>${formatDateID(m.tanggal)}</td>
-                <td>${esc(m.judul)}<br><small>${esc(m.jenis)}</small></td>
-                <td>${esc(m.tempat)}</td>
-                <td style="text-align:center;">${(m.peserta || []).filter(p => p.status === 'Hadir').length}</td>
-                <td style="text-align:center;">${(m.tindakLanjut || []).filter(t => t.status === 'Selesai').length}/${(m.tindakLanjut || []).length}</td>
-            </tr>`).join('');
-            document.getElementById('print-area').innerHTML = `
-                ${kopHTML()}
-                <h3 style="text-align:center;text-decoration:underline;margin:0 0 12px;">LAPORAN KEGIATAN RAPAT</h3>
-                <table class="print-table">
-                    <thead><tr>
-                        <th style="width:30px;text-align:center;">No</th>
-                        <th>Tanggal</th><th>Judul & Jenis</th><th>Tempat</th>
-                        <th style="text-align:center;">Hadir</th>
-                        <th style="text-align:center;">Tugas Selesai</th>
-                    </tr></thead>
-                    <tbody>${rows || '<tr><td colspan="6" style="text-align:center;font-style:italic;">Tidak ada data.</td></tr>'}</tbody>
-                </table>
-                <p style="font-size:9pt;margin-top:12px;">Total rapat: <strong>${list.length}</strong></p>`;
-            window.print();
+
+        function setupSTT() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) {
+                document.getElementById('stt-warn').classList.remove('hidden');
+                document.getElementById('stt-status').textContent = 'Status STT: tidak didukung browser.';
+                return null;
+            }
+            const recog = new SpeechRecognition();
+            recog.lang = 'id-ID';
+            recog.continuous = true;
+            recog.interimResults = true;
+
+            recog.onresult = (event) => {
+                let interim = '';
+                let finalText = '';
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+                    const transcript = event.results[i][0].transcript;
+                    if (event.results[i].isFinal) finalText += transcript + ' ';
+                    else interim += transcript;
+                }
+                const ta = document.getElementById('rec-transcript');
+                if (finalText) {
+                    ta.value += finalText;
+                    ta.scrollTop = ta.scrollHeight;
+                    if (document.getElementById('stt-autopaste').checked) {
+                        const fPembahasan = document.getElementById('f-pembahasan');
+                        fPembahasan.value += (fPembahasan.value ? ' ' : '') + finalText;
+                        markAutoSaveDirty();
+                    }
+                }
+                document.getElementById('stt-interim').textContent = interim;
+            };
+            recog.onerror = (e) => {
+                document.getElementById('stt-status').textContent = 'Status STT: error (' + e.error + ')';
+            };
+            recog.onend = () => {
+                if (isRecording) {
+                    try { recog.start(); } catch(err) {}
+                }
+            };
+            return recog;
+        }
+
+        function startRecording() {
+            if (isRecording) return;
+            recordedChunks = [];
+            recSeconds = 0;
+            updateRecTimer();
+
+            navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+                mediaRecorder = new MediaRecorder(stream);
+                mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
+                mediaRecorder.onstop = () => {
+                    const blob = new Blob(recordedChunks, { type: 'audio/webm' });
+                    const url = URL.createObjectURL(blob);
+                    document.getElementById('rec-player-wrap').classList.remove('hidden');
+                    document.getElementById('rec-audio').src = url;
+                    document.getElementById('rec-download').href = url;
+                    stream.getTracks().forEach(t => t.stop());
+                };
+                mediaRecorder.start();
+                isRecording = true;
+                document.getElementById('rec-badge').classList.remove('hidden');
+                document.getElementById('btn-rec-start').classList.add('hidden');
+                document.getElementById('btn-rec-stop').classList.remove('hidden');
+                document.getElementById('rec-dot').className = 'w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse';
+                document.getElementById('rec-status').textContent = 'Merekam...';
+                clearInterval(recTimerInterval);
+                recTimerInterval = setInterval(() => { recSeconds++; updateRecTimer(); }, 1000);
+
+                if (!recognition) recognition = setupSTT();
+                if (recognition) {
+                    try { recognition.start(); } catch(err) {}
+                    document.getElementById('stt-status').textContent = 'Status STT: mendengarkan...';
+                }
+            }).catch(err => {
+                showToast('Tidak dapat mengakses mikrofon: ' + err.message, 'error');
+            });
+        }
+
+        function pauseRecording() {
+            if (!mediaRecorder) return;
+            if (mediaRecorder.state === 'recording') {
+                mediaRecorder.pause();
+                document.getElementById('rec-status').textContent = 'Dijeda';
+                document.getElementById('btn-rec-pause').textContent = 'Lanjutkan';
+                if (recognition) try { recognition.stop(); } catch(err) {}
+            } else if (mediaRecorder.state === 'paused') {
+                mediaRecorder.resume();
+                document.getElementById('rec-status').textContent = 'Merekam...';
+                document.getElementById('btn-rec-pause').innerHTML = '<i class="fa-solid fa-pause"></i> Jeda';
+                if (recognition) try { recognition.start(); } catch(err) {}
+            }
+        }
+
+        function stopRecording() {
+            if (!mediaRecorder) return;
+            mediaRecorder.stop();
+            isRecording = false;
+            clearInterval(recTimerInterval);
+            document.getElementById('rec-badge').classList.add('hidden');
+            document.getElementById('btn-rec-start').classList.remove('hidden');
+            document.getElementById('btn-rec-stop').classList.add('hidden');
+            document.getElementById('btn-rec-pause').classList.add('hidden');
+            document.getElementById('rec-dot').className = 'w-2.5 h-2.5 rounded-full bg-slate-400';
+            document.getElementById('rec-status').textContent = 'Siap';
+            if (recognition) try { recognition.stop(); } catch(err) {}
+            document.getElementById('stt-status').textContent = 'Status STT: siap.';
+        }
+
+        function restartSTT() {
+            if (!recognition) recognition = setupSTT();
+            if (!recognition) return showToast('STT tidak didukung.', 'warning');
+            try { recognition.stop(); } catch(err) {}
+            setTimeout(() => {
+                try { recognition.start(); } catch(err) {}
+                document.getElementById('stt-status').textContent = 'Status STT: mendengarkan...';
+            }, 300);
+        }
+
+        function updateRecTimer() {
+            const mm = String(Math.floor(recSeconds / 60)).padStart(2, '0');
+            const ss = String(recSeconds % 60).padStart(2, '0');
+            document.getElementById('rec-timer').textContent = `${mm}:${ss}`;
+        }
+
+        function insertTranscript() {
+            const tr = document.getElementById('rec-transcript').value.trim();
+            if (!tr) return showToast('Transkrip kosong.', 'warning');
+            const fPembahasan = document.getElementById('f-pembahasan');
+            fPembahasan.value += (fPembahasan.value ? '\n\n' : '') + tr;
+            markAutoSaveDirty();
+            showToast('Transkrip dimasukkan ke Catatan Pembahasan.', 'success');
+        }
+
+        function clearTranscript() {
+            document.getElementById('rec-transcript').value = '';
+            document.getElementById('stt-interim').textContent = '';
+            showToast('Transkrip dihapus.', 'info');
         }
 
         // ========== INIT ==========
-        function init() {
+        function initApp() {
             initDark();
             applySettingsToUI();
             applyRoleUI();
             renderAll();
 
-            document.getElementById('today-badge').textContent =
-                new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-
+            // Tanggal default form
             document.getElementById('f-tanggal').value = new Date().toISOString().split('T')[0];
             document.getElementById('f-notulis').value = activeUserName;
 
-            document.getElementById('confirm-yes-btn').onclick = () => {
-                if (confirmAction) confirmAction();
-                closeConfirmModal();
-            };
+            // Today badge
+            const today = new Date();
+            const days = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
+            const months = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+            document.getElementById('today-badge').textContent = `${days[today.getDay()]}, ${today.getDate()} ${months[today.getMonth()]} ${today.getFullYear()}`;
 
-            document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape') {
-                    closeRoleModal();
-                    closeConfirmModal();
-                    document.getElementById('sidebar').classList.add('-translate-x-full');
-                    document.getElementById('sidebar-backdrop').classList.add('hidden');
+            // Sync text
+            document.getElementById('sync-text').textContent = 'Tersimpan Lokal';
+
+            // Bind autosave dirty on inputs
+            document.getElementById('meeting-form').addEventListener('input', (e) => {
+                if (e.target.closest('.f-edit') || e.target.closest('#tb-agenda, #tb-peserta, #tb-tugas')) {
+                    markAutoSaveDirty();
                 }
             });
 
-            if (!SR) {
-                const warn = document.getElementById('stt-warn');
-                if (warn) warn.classList.remove('hidden');
-                setSttStatus('tidak didukung browser ini (gunakan Chrome/Edge).');
-            } else {
-                setSttStatus('siap. Klik "Mulai Rekam".');
-            }
+            // Restore autosave if any (only after user sees dashboard)
+            setTimeout(() => {
+                if (!restoreAutoSaveIfAny()) {
+                    // no autosave, do nothing
+                }
+            }, 1200);
 
-            // ===== AUTO-SAVE LISTENERS =====
-            const formEl = document.getElementById('meeting-form');
-            if (formEl) {
-                formEl.addEventListener('input', markAutoSaveDirty);
-                formEl.addEventListener('change', () => { markAutoSaveDirty(); });
-                formEl.addEventListener('blur', () => saveDraftNow(true), true);
-            }
+            // Close modals on backdrop click
+            document.getElementById('role-modal').addEventListener('click', (e) => { if (e.target.id === 'role-modal') closeRoleModal(); });
+            document.getElementById('confirm-modal').addEventListener('click', (e) => { if (e.target.id === 'confirm-modal') closeConfirmModal(); });
 
-            document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'hidden') saveDraftNow(true);
+            // Confirm yes button
+            document.getElementById('confirm-yes-btn').addEventListener('click', () => {
+                if (typeof confirmAction === 'function') confirmAction();
+                closeConfirmModal();
             });
-
-            window.addEventListener('beforeunload', () => saveDraftNow(true));
-            window.addEventListener('pagehide', () => saveDraftNow(true));
-
-            setTimeout(() => { restoreAutoSaveIfAny(); }, 600);
-
-            navigate('dashboard');
         }
 
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', init);
-        } else {
-            init();
-        }
+        document.addEventListener('DOMContentLoaded', initApp);
     </script>
 </body>
 </html>
