@@ -523,7 +523,7 @@
                                     </button>
                                     <div id="rec-body" class="hidden border-t border-indigo-100 dark:border-indigo-800 bg-white dark:bg-slate-900 p-4 space-y-3">
                                         <div id="stt-warn" class="hidden rounded-xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 p-3 text-xs text-amber-800 dark:text-amber-300">
-                                            Browser Anda tidak mendukung transkripsi suara otomatis. Gunakan <strong>Google Chrome</strong> atau <strong>Microsoft Edge</strong> terbaru.
+                                            Browser Anda tidak mendukung transkripsi suara otomatis. Gunakan <strong>Google Chrome</strong> atau <strong>Microsoft Edge</strong>.
                                         </div>
                                         <div id="stt-status" class="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">Status STT: siap.</div>
 
@@ -630,13 +630,14 @@
                         </div>
 
                         <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex flex-wrap gap-2">
+                            <div class="flex flex-wrap gap-2 items-center">
                                 <button type="button" onclick="copyMeetingWA()" class="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition">
                                     <i class="fa-brands fa-whatsapp mr-1 text-sm"></i>Salin untuk WA
                                 </button>
                                 <button type="button" onclick="printCurrentForm()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition">
                                     <i class="fa-solid fa-print mr-1"></i>Cetak PDF
                                 </button>
+                                <span id="autosave-indicator" class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 self-center"></span>
                             </div>
                             <div class="flex flex-wrap gap-2">
                                 <button type="button" onclick="resetMeetingForm()" class="f-edit-btn px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition">Reset</button>
@@ -896,6 +897,7 @@
         // ========== STORAGE ==========
         const SETTINGS_KEY = 'agenda_notulen_v4_settings';
         const MEETINGS_KEY = 'agenda_notulen_v4_meetings';
+        const AUTOSAVE_KEY = 'agenda_notulen_v4_autosave';
 
         const DEFAULT_SETTINGS = {
             namaSekolah: 'SMA NEGERI 1 NUSANTARA',
@@ -978,6 +980,11 @@
         let activeUserName = settings.namaKepsek || 'Kepala Yayasan';
         let confirmAction = null;
 
+        // Auto-save state
+        let autoSaveTimer = null;
+        let autoSaveDirty = false;
+        let lastSavedSnapshot = '';
+
         function loadFromStorage(key, fallback) {
             try {
                 const raw = localStorage.getItem(key);
@@ -994,6 +1001,92 @@
         function persistMeetings() {
             try { localStorage.setItem(MEETINGS_KEY, JSON.stringify(meetings)); }
             catch(e) { showToast('Penyimpanan penuh.', 'warning'); }
+        }
+
+        // ========== AUTO-SAVE ENGINE ==========
+        function setAutoSaveIndicator(txt, ok = true) {
+            const el = document.getElementById('autosave-indicator');
+            if (!el) return;
+            el.textContent = txt;
+            el.className = `text-[11px] font-semibold self-center ${ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`;
+        }
+
+        function snapshotForm() {
+            try {
+                const m = collectForm();
+                return JSON.stringify({ savedAt: new Date().toISOString(), data: m });
+            } catch(e) { return ''; }
+        }
+
+        function saveDraftNow(silent = false) {
+            try {
+                const snap = snapshotForm();
+                if (!snap) return;
+                if (snap === lastSavedSnapshot) return;
+                localStorage.setItem(AUTOSAVE_KEY, snap);
+                lastSavedSnapshot = snap;
+                autoSaveDirty = false;
+                const time = new Date().toLocaleTimeString('id-ID');
+                setAutoSaveIndicator(`✓ Tersimpan otomatis ${time}`);
+                if (!silent) showToast('Draf tersimpan otomatis.', 'info');
+            } catch(e) {
+                setAutoSaveIndicator('⚠ Gagal auto-save', false);
+            }
+        }
+
+        function clearAutoSave() {
+            try { localStorage.removeItem(AUTOSAVE_KEY); } catch(e) {}
+            lastSavedSnapshot = '';
+            autoSaveDirty = false;
+            setAutoSaveIndicator('');
+        }
+
+        function markAutoSaveDirty() {
+            autoSaveDirty = true;
+            setAutoSaveIndicator('Menyimpan...', false);
+            clearTimeout(autoSaveTimer);
+            autoSaveTimer = setTimeout(() => saveDraftNow(true), 2000);
+        }
+
+        function restoreAutoSaveIfAny() {
+            try {
+                const raw = localStorage.getItem(AUTOSAVE_KEY);
+                if (!raw) return false;
+                const parsed = JSON.parse(raw);
+                if (!parsed || !parsed.data) return false;
+                const d = parsed.data;
+                if (!d.judul && !d.pembahasan && !(d.peserta && d.peserta.length)) return false;
+
+                openConfirm(`Ditemukan draf rapat yang belum disimpan (${new Date(parsed.savedAt).toLocaleString('id-ID')}). Pulihkan?`, () => {
+                    document.getElementById('f-judul').value = d.judul || '';
+                    document.getElementById('f-jenis').value = d.jenis || (settings.jenisRapat[0] || '');
+                    document.getElementById('f-nomor').value = d.nomor || '';
+                    document.getElementById('f-tanggal').value = d.tanggal || new Date().toISOString().split('T')[0];
+                    document.getElementById('f-mulai').value = d.waktuMulai || '08:00';
+                    document.getElementById('f-selesai').value = d.waktuSelesai || '10:00';
+                    document.getElementById('f-tempat').value = d.tempat || '';
+                    document.getElementById('f-pimpinan').value = d.pimpinan || '';
+                    document.getElementById('f-notulis').value = d.notulis || activeUserName;
+                    document.getElementById('f-pembahasan').value = d.pembahasan || '';
+                    document.getElementById('f-kesimpulan').value = d.kesimpulan || '';
+                    document.getElementById('f-aksesibilitas').value = d.aksesibilitas || '';
+
+                    document.getElementById('tb-agenda').innerHTML = '';
+                    (d.agendaSesi || []).forEach(a => addAgendaRow(a));
+                    document.getElementById('tb-peserta').innerHTML = '';
+                    (d.peserta || []).forEach(p => addAttendeeRow(p));
+                    document.getElementById('tb-tugas').innerHTML = '';
+                    (d.tindakLanjut || []).forEach(t => addTaskRow(t));
+                    currentAttachments = Array.isArray(d.lampiran) ? JSON.parse(JSON.stringify(d.lampiran)) : [];
+                    renderAttachments();
+                    setFormLocked(false);
+                    switchFormTab('notulen');
+                    navigate('form');
+                    showToast('Draf berhasil dipulihkan!', 'success');
+                    lastSavedSnapshot = snapshotForm();
+                });
+                return true;
+            } catch(e) { return false; }
         }
 
         // ========== UTILS ==========
@@ -1188,6 +1281,9 @@
                 document.getElementById('page-title').textContent = meta[view][0];
                 document.getElementById('page-subtitle').textContent = meta[view][1];
             }
+
+            if (view !== 'form') saveDraftNow(true);
+
             if (window.innerWidth < 1024) {
                 document.getElementById('sidebar').classList.add('-translate-x-full');
                 document.getElementById('sidebar-backdrop').classList.add('hidden');
@@ -1362,6 +1458,7 @@
             (t.agenda || []).forEach(a => addAgendaRow(a));
             document.getElementById('tpl-select').value = '';
             showToast('Template diterapkan.', 'info');
+            markAutoSaveDirty();
         }
         function resetMeetingForm() {
             document.getElementById('meeting-form').reset();
@@ -1379,6 +1476,7 @@
             renderAttachments();
             setFormLocked(false);
             switchFormTab('notulen');
+            clearAutoSave();
         }
         function setFormLocked(isLocked) {
             document.getElementById('lock-banner').classList.toggle('hidden', !isLocked);
@@ -1419,7 +1517,7 @@
                 <td class="px-3 py-2"><input type="text" value="${esc(d.waktu)}" placeholder="08:00 - 08:30" class="f-edit a-waktu w-full rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs"></td>
                 <td class="px-3 py-2"><input type="text" value="${esc(d.topik)}" placeholder="Topik sesi..." class="f-edit a-topik w-full rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs"></td>
                 <td class="px-3 py-2"><input type="text" value="${esc(d.pembicara)}" list="dl-guru" placeholder="Pembicara" class="f-edit a-pemb w-full rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs"></td>
-                <td class="px-3 py-2 text-center"><button type="button" onclick="this.closest('tr').remove();renumber('tb-agenda');" class="f-edit-btn text-slate-400 hover:text-rose-600"><i class="fa-solid fa-trash-can"></i></button></td>`;
+                <td class="px-3 py-2 text-center"><button type="button" onclick="this.closest('tr').remove();renumber('tb-agenda');markAutoSaveDirty();" class="f-edit-btn text-slate-400 hover:text-rose-600"><i class="fa-solid fa-trash-can"></i></button></td>`;
             document.getElementById('tb-agenda').appendChild(tr);
             renumber('tb-agenda');
         }
@@ -1431,6 +1529,7 @@
                 }
             });
             showToast('Semua guru dimuat ke daftar hadir.', 'info');
+            markAutoSaveDirty();
         }
         function addAttendeeRow(d = { nama: '', jabatan: '', status: 'Hadir' }) {
             const tr = document.createElement('tr');
@@ -1445,7 +1544,7 @@
                         <option value="Alpha" ${d.status === 'Alpha' ? 'selected' : ''}>Alpha</option>
                     </select>
                 </td>
-                <td class="px-3 py-2 text-center"><button type="button" onclick="this.closest('tr').remove();renumber('tb-peserta');" class="f-edit-btn text-slate-400 hover:text-rose-600"><i class="fa-solid fa-trash-can"></i></button></td>`;
+                <td class="px-3 py-2 text-center"><button type="button" onclick="this.closest('tr').remove();renumber('tb-peserta');markAutoSaveDirty();" class="f-edit-btn text-slate-400 hover:text-rose-600"><i class="fa-solid fa-trash-can"></i></button></td>`;
             document.getElementById('tb-peserta').appendChild(tr);
             renumber('tb-peserta');
         }
@@ -1463,13 +1562,14 @@
                         <option value="Selesai" ${d.status === 'Selesai' ? 'selected' : ''}>Selesai</option>
                     </select>
                 </td>
-                <td class="px-2.5 py-2 text-center"><button type="button" onclick="this.closest('tr').remove();renumber('tb-tugas');" class="f-edit-btn text-slate-400 hover:text-rose-600"><i class="fa-solid fa-trash-can"></i></button></td>`;
+                <td class="px-2.5 py-2 text-center"><button type="button" onclick="this.closest('tr').remove();renumber('tb-tugas');markAutoSaveDirty();" class="f-edit-btn text-slate-400 hover:text-rose-600"><i class="fa-solid fa-trash-can"></i></button></td>`;
             document.getElementById('tb-tugas').appendChild(tr);
             renumber('tb-tugas');
         }
         function addAttachmentUrl() {
             currentAttachments.push({ type: 'link', title: 'Tautan Dokumen', url: '' });
             renderAttachments();
+            markAutoSaveDirty();
         }
         function uploadAttachmentImage(e) {
             const file = e.target.files[0];
@@ -1478,6 +1578,7 @@
                 currentAttachments.push({ type: 'image', title: file.name, data: dataUrl });
                 renderAttachments();
                 showToast('Foto dokumentasi ditambahkan.', 'success');
+                markAutoSaveDirty();
             });
             e.target.value = '';
         }
@@ -1491,14 +1592,14 @@
                 <div class="flex items-center justify-between gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
                     <div class="flex items-center gap-2 min-w-0">
                         <img src="${a.data}" class="w-11 h-11 rounded-lg object-cover border shrink-0">
-                        <input type="text" value="${esc(a.title)}" onchange="currentAttachments[${i}].title=this.value" class="f-edit bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs w-full max-w-xs">
+                        <input type="text" value="${esc(a.title)}" onchange="currentAttachments[${i}].title=this.value;markAutoSaveDirty();" class="f-edit bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs w-full max-w-xs">
                     </div>
-                    <button type="button" onclick="currentAttachments.splice(${i},1);renderAttachments();" class="f-edit-btn text-slate-400 hover:text-rose-600 p-1"><i class="fa-solid fa-trash-can"></i></button>
+                    <button type="button" onclick="currentAttachments.splice(${i},1);renderAttachments();markAutoSaveDirty();" class="f-edit-btn text-slate-400 hover:text-rose-600 p-1"><i class="fa-solid fa-trash-can"></i></button>
                 </div>` : `
                 <div class="flex flex-col sm:flex-row gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
-                    <input type="text" value="${esc(a.title)}" onchange="currentAttachments[${i}].title=this.value" placeholder="Judul" class="f-edit bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs sm:w-44">
-                    <input type="url" value="${esc(a.url)}" onchange="currentAttachments[${i}].url=this.value" placeholder="https://..." class="f-edit bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs flex-1">
-                    <button type="button" onclick="currentAttachments.splice(${i},1);renderAttachments();" class="f-edit-btn text-slate-400 hover:text-rose-600 p-1"><i class="fa-solid fa-trash-can"></i></button>
+                    <input type="text" value="${esc(a.title)}" onchange="currentAttachments[${i}].title=this.value;markAutoSaveDirty();" placeholder="Judul" class="f-edit bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs sm:w-44">
+                    <input type="url" value="${esc(a.url)}" onchange="currentAttachments[${i}].url=this.value;markAutoSaveDirty();" placeholder="https://..." class="f-edit bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs flex-1">
+                    <button type="button" onclick="currentAttachments.splice(${i},1);renderAttachments();markAutoSaveDirty();" class="f-edit-btn text-slate-400 hover:text-rose-600 p-1"><i class="fa-solid fa-trash-can"></i></button>
                 </div>`).join('');
         }
 
@@ -1554,6 +1655,7 @@
             }
             meetings.sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
             persistMeetings();
+            clearAutoSave();
             renderAll();
             if (data.docStatus === 'Final') {
                 fireConfetti();
@@ -1597,6 +1699,7 @@
             setFormLocked(isFinal);
             switchFormTab('notulen');
             navigate('form');
+            lastSavedSnapshot = snapshotForm();
         }
         function deleteMeeting(id) {
             if (activeRole === 'guru') return showToast('Peran Guru tidak dapat menghapus notulen.', 'warning');
@@ -1615,9 +1718,7 @@
             copyText(text, 'Ringkasan rapat disalin untuk WhatsApp!');
         }
 
-        /* ============================================================
-           PEREKAM SUARA & TRANSKRIPSI REAL-TIME (DIPERBAIKI)
-           ============================================================ */
+        // ========== RECORDER ==========
         let mediaRec = null, audioChunks = [], streamRef = null, recTimer = null, recSec = 0, isPaused = false, isRec = false;
 
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
@@ -1678,6 +1779,7 @@
                 if (document.getElementById('stt-autopaste')?.checked) {
                     autoPasteTranscript();
                 }
+                markAutoSaveDirty();
             };
 
             rec.onerror = (ev) => {
@@ -1730,7 +1832,6 @@
                 recognition.start();
                 setSttStatus('menyiapkan deteksi...');
             } catch (e) {
-                /* sudah running, restart */
                 try { recognition.stop(); } catch(_) {}
                 setTimeout(() => {
                     try { recognition.start(); } catch(_) {}
@@ -1819,7 +1920,6 @@
                     }
                 }, 1000);
 
-                // Beri jeda 350ms agar MediaRecorder tidak berebut mikrofon dengan STT
                 setTimeout(() => {
                     if (isRec && !isPaused) startSTT();
                 }, 350);
@@ -1865,6 +1965,7 @@
             document.getElementById('rec-status').textContent = 'Siap';
             document.getElementById('stt-interim').textContent = '';
             showToast('Rekaman selesai.', 'success');
+            saveDraftNow(true);
         }
 
         function insertTranscript() {
@@ -1875,6 +1976,7 @@
             const block = `[Transkrip Suara - ${jam} WIB]\n${txt}`;
             target.value = target.value.trim() ? `${target.value.trim()}\n\n${block}` : block;
             showToast('Transkrip dimasukkan ke Catatan Pembahasan!', 'success');
+            markAutoSaveDirty();
         }
 
         function clearTranscript() {
@@ -1883,6 +1985,7 @@
             sttFinalBuffer = '';
             sttBaseText = '';
             lastAutoPaste = '';
+            markAutoSaveDirty();
         }
 
         // ========== RENDER ==========
@@ -2297,7 +2400,7 @@
             renderAll();
 
             document.getElementById('today-badge').textContent =
-                new Date().toLocaleLocaleDateString ? new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
+                new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
             document.getElementById('f-tanggal').value = new Date().toISOString().split('T')[0];
             document.getElementById('f-notulis').value = activeUserName;
@@ -2323,6 +2426,23 @@
             } else {
                 setSttStatus('siap. Klik "Mulai Rekam".');
             }
+
+            // ===== AUTO-SAVE LISTENERS =====
+            const formEl = document.getElementById('meeting-form');
+            if (formEl) {
+                formEl.addEventListener('input', markAutoSaveDirty);
+                formEl.addEventListener('change', () => { markAutoSaveDirty(); });
+                formEl.addEventListener('blur', () => saveDraftNow(true), true);
+            }
+
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'hidden') saveDraftNow(true);
+            });
+
+            window.addEventListener('beforeunload', () => saveDraftNow(true));
+            window.addEventListener('pagehide', () => saveDraftNow(true));
+
+            setTimeout(() => { restoreAutoSaveIfAny(); }, 600);
 
             navigate('dashboard');
         }
